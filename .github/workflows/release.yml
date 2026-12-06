@@ -41,6 +41,11 @@ jobs:
       - name: Install pinned Rust toolchain (rustup is preinstalled on hosted runners)
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}" && rustup default "$RUST_TOOLCHAIN"
 
+      - name: Setup Node.js (the sdk-conformance tests need Node 22+)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
       - name: Test (all features, locked)
         run: cargo test --locked --all-features
 
