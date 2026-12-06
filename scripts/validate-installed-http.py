@@ -90,7 +90,7 @@ def require_full_profile(candidate: Path, manifest: dict) -> dict[str, Path]:
         raise ValueError("candidate build flags do not match the supported full profile")
     selection = scope.get("dependency_selection")
     if (not isinstance(selection, dict)
-            or selection.get("root_features") != ["cli", "default", "ingest", "sdk-conformance"]
+            or selection.get("root_features") != ["cli", "default", "ingest", "rfc3161", "sdk-conformance"]
             or selection.get("target") is not None):
         raise ValueError("candidate feature/target selection is not the supported full profile")
     version = manifest.get("version")

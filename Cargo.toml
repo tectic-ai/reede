@@ -8,7 +8,7 @@ rust-version = "1.89"
 license = "Apache-2.0"
 description = "Governed runtime for AI agents: budget, egress, grants and leases checked per run, with signed, hash-chained receipts that verify offline."
 readme = "README.md"
-repository = "https://github.com/NMA-vc/reede"
+repository = "https://github.com/tectic-ai/reede"
 keywords = ["agents", "receipts", "opentelemetry", "audit", "governance"]
 categories = ["cryptography", "development-tools"]
 # The sdk-conformance test needs sdk/ at run time; it is opt-in and not run from the packaged crate.

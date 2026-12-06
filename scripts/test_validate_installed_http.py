@@ -57,7 +57,7 @@ class IdentityAndProfileFixtures(unittest.TestCase):
             "build_scope": {
                 "native_binaries": ["verify", "reede"],
                 "cargo_flags": ["--features", "cli,ingest", "--bins"],
-                "dependency_selection": {"root_features": ["cli", "default", "ingest", "sdk-conformance"], "target": None},
+                "dependency_selection": {"root_features": ["cli", "default", "ingest", "rfc3161", "sdk-conformance"], "target": None},
             },
             "artifacts": [{"path": name} for name in (
                 "linux-x86_64/verify", "linux-x86_64/reede", "reede_client-0.1.0-py3-none-any.whl",

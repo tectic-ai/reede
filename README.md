@@ -29,7 +29,7 @@ The product is the *leash*, not the deploy experience:
 Reede is open-core and Apache-2.0. It depends on no host-application crate, and CI enforces
 that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
-Reede is early (`0.8.0`, pre-1.0) and the API can still change between minor versions.
+Reede is early (`0.9.0`, pre-1.0) and the API can still change between minor versions.
 
 ## Verified receipt in 5 minutes
 
@@ -189,7 +189,7 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 
 ## Status
 
-Pre-1.0 (`0.8.0`). The API can still change between minor versions. Standalone CI,
+Pre-1.0 (`0.9.0`). The API can still change between minor versions. Standalone CI,
 dependency-boundary checks, MSRV, examples and verifier smoke tests run on every push.
 
 Built and tested in this crate:
