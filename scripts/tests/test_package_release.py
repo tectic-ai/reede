@@ -24,7 +24,7 @@ class PublicReleaseTests(unittest.TestCase):
     def test_profiles_preserve_full_checks_and_explicitly_select_only_verifier(self):
         full = release.release_plan("full", "fixture-target")
         self.assertEqual(full["test_flags"], ["--all-features"])
-        self.assertEqual(full["metadata_flags"], ["--features", "cli,ingest,sdk-conformance"])
+        self.assertEqual(full["metadata_flags"], ["--features", "cli,ingest,rfc3161,sdk-conformance"])
         self.assertEqual(full["build_flags"], ["--features", "cli,ingest", "--bins"])
         self.assertEqual(full["binaries"], ["verify", "reede"])
         narrow = release.release_plan("offline-verification", "fixture-target")

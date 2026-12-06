@@ -1453,7 +1453,10 @@ mod tests {
             DEFAULT_DNS_UPSTREAM,
         ));
         assert!(!allow.is_allowed_connect("api.example.com", 443));
-        let reply = proxy.answer_dns(&dns_query("api.example.com")).await.unwrap();
+        let reply = proxy
+            .answer_dns(&dns_query("api.example.com"))
+            .await
+            .unwrap();
         assert_eq!(reply[3] & 0x0F, 5, "empty list refuses");
         allow.set(vec!["api.example.com".into()]);
         assert!(allow.is_allowed_connect("api.example.com", 443));

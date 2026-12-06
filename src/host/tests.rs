@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Output};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
@@ -30,6 +30,7 @@ struct Fake {
     /// (argv line, env file content, env file mode) of every call that carried `--env-file`.
     env_files: Mutex<Vec<(String, String, u32)>>,
     /// A call whose line contains `.0` announces itself on `.1`, then waits for `.2`.
+    #[allow(clippy::type_complexity)]
     gate: Mutex<Option<(String, Arc<Notify>, Arc<Notify>)>>,
     du_out: Mutex<String>,
     df_out: Mutex<String>,
@@ -99,10 +100,7 @@ impl CommandRunner for Fake {
             .iter()
             .any(|n| line.contains(n))
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                "spawn failed",
-            ));
+            return Err(std::io::Error::other("spawn failed"));
         }
         if let Some((_, code, err)) = self
             .fail
@@ -201,10 +199,10 @@ fn tmp() -> PathBuf {
     std::env::temp_dir().join(format!("reede-host-test-{}", uuid::Uuid::new_v4()))
 }
 
-fn cfg(dir: &PathBuf, max: usize) -> Config {
+fn cfg(dir: &Path, max: usize) -> Config {
     std::fs::create_dir_all(dir.join("vols")).unwrap();
     Config {
-        state_dir: dir.clone(),
+        state_dir: dir.to_path_buf(),
         prefix: "reede-byoa-".into(),
         subnet_prefix: "172.31".into(),
         cgroup_parent: "reede-byoa.slice".into(),
@@ -222,7 +220,7 @@ fn cfg(dir: &PathBuf, max: usize) -> Config {
     }
 }
 
-fn setup_in(dir: &PathBuf, max: usize, fake: Arc<Fake>) -> (Api, Arc<Host>) {
+fn setup_in(dir: &Path, max: usize, fake: Arc<Fake>) -> (Api, Arc<Host>) {
     let host = Arc::new(Host::new(
         cfg(dir, max),
         fake,
@@ -1322,6 +1320,7 @@ struct FakeLink {
     /// ops that fail as a transport error (a dead agent)
     fail: Mutex<Vec<String>>,
     /// a request with this op announces itself on `.1`, then waits for `.2`
+    #[allow(clippy::type_complexity)]
     gate: Mutex<Option<(String, Arc<Notify>, Arc<Notify>)>>,
     /// the response cap the host passed, per op
     caps: Mutex<Vec<(String, usize)>>,
@@ -1388,7 +1387,7 @@ struct AgentHost {
     dir: PathBuf,
 }
 
-fn agent_host_in(dir: &PathBuf, max: usize, warm: usize, fake: Arc<Fake>) -> AgentHost {
+fn agent_host_in(dir: &Path, max: usize, warm: usize, fake: Arc<Fake>) -> AgentHost {
     let mut c = cfg(dir, max);
     c.agent_bin = Some(dir.join("reede-exec-agent"));
     c.warm_per_image = warm;
@@ -1405,7 +1404,7 @@ fn agent_host_in(dir: &PathBuf, max: usize, warm: usize, fake: Arc<Fake>) -> Age
         fake,
         link,
         proxy,
-        dir: dir.clone(),
+        dir: dir.to_path_buf(),
     }
 }
 
@@ -2306,7 +2305,7 @@ fn cred_env(key: &str) -> Value {
 }
 
 /// A host with credential swap on (gateway port 13140, upstream api.example.com).
-fn cred_host(dir: &PathBuf, agent: bool, warm: usize, fake: Arc<Fake>) -> AgentHost {
+fn cred_host(dir: &Path, agent: bool, warm: usize, fake: Arc<Fake>) -> AgentHost {
     let mut c = cfg(dir, 20);
     if agent {
         c.agent_bin = Some(dir.join("reede-exec-agent"));
@@ -2329,7 +2328,7 @@ fn cred_host(dir: &PathBuf, agent: bool, warm: usize, fake: Arc<Fake>) -> AgentH
         fake,
         link,
         proxy,
-        dir: dir.clone(),
+        dir: dir.to_path_buf(),
     }
 }
 

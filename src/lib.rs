@@ -9,8 +9,6 @@ pub mod bands;
 pub mod capability_fingerprint;
 pub mod check;
 pub mod cli;
-#[cfg(feature = "cli")]
-pub mod sandbox_cli;
 pub mod consumer;
 pub mod correction;
 pub mod egress;
@@ -19,15 +17,17 @@ pub mod error;
 pub mod es256;
 pub mod fork;
 pub mod inquiry;
+#[cfg(feature = "cli")]
+pub mod sandbox_cli;
 #[deprecated(note = "renamed to `inquiry`")]
 pub use crate::inquiry as frogen;
 pub mod gateway;
 pub mod golden;
 pub mod govern;
 pub mod honesty;
-pub mod hygiene;
 #[cfg(all(feature = "host", unix))]
 pub mod host;
+pub mod hygiene;
 #[cfg(feature = "ingest")]
 pub mod ingest;
 pub mod isolation;

@@ -473,6 +473,7 @@ impl Api {
     }
 
     /// One request; `Ok` only for 2xx, else the failure with its exit code.
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         method: Method,
@@ -951,7 +952,7 @@ pub async fn main(args: &[String]) -> i32 {
             && args.get(2).map(String::as_str) == Some("exec")
             && !head.contains(&"--detach"));
     let go = async {
-        let bare = args[1] == "sandbox" && head.first().is_none();
+        let bare = args[1] == "sandbox" && head.is_empty();
         if bare || head.iter().any(|a| *a == "-h" || *a == "--help") {
             println!("{SANDBOX_USAGE}");
             return Ok(EXIT_OK);

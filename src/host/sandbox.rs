@@ -690,6 +690,7 @@ pub struct Host {
     files: tokio::sync::Semaphore,
     /// Credential swap: per container name, the key slot (memory only; survives stop/start,
     /// not a host restart) and the running gateway, if any.
+    #[allow(clippy::type_complexity)]
     keys: StdMutex<HashMap<String, (Arc<KeySlot>, Option<JoinHandle<()>>)>>,
     /// Per container (name and creation time): what its agent said to `ping` (whether it
     /// enforces exec deadlines itself, whether it can be memory-forked). Memory only.
@@ -1612,6 +1613,7 @@ impl Host {
 
     // ---- in-container exec and file transfer -------------------------------------------------
 
+    #[allow(clippy::too_many_arguments)]
     async fn exec_in(
         &self,
         cname: &str,
@@ -2317,7 +2319,10 @@ impl Host {
                         .values()
                         .filter(|r| r.pool && &r.image == img)
                         .count();
-                    need.extend(std::iter::repeat(img.clone()).take(target.saturating_sub(have)));
+                    need.extend(std::iter::repeat_n(
+                        img.clone(),
+                        target.saturating_sub(have),
+                    ));
                 }
                 need
             };
