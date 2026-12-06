@@ -128,10 +128,17 @@ cargo run --locked --bin verify -- --chain /tmp/vector-chain.json \
   --pubkey "$(jq -r .pubkey_hex tests/fixtures/reede-v1-vector.json)" --json
 ```
 
-Strict mode reports timestamp tokens as `present_not_validated` or `absent`; it
-does not validate RFC 3161 tokens and rejects `--cafile`. Its `legally_qualified`
-field is `null`: neither a valid receipt signature nor RFC 3161 conformance
-establishes legal qualification.
+Strict mode reports `timestamp` as `absent`, `present_not_validated` (tokens present, no
+`--tsa-ca` given), or, with `--tsa-ca <ca.pem>`, `validated`, `partial` (some receipts carry no
+token) or `invalid` (with a `timestamp_detail` reason). Validation is pure Rust, no `openssl`, and
+needs the `rfc3161` build feature (`cargo install reede --features rfc3161`): it checks the
+token's SHA-256 imprint against each receipt's `content_hash`, the CMS signature over the signed
+attributes, the signer chain to your CA bundle, and that `genTime` falls in the certificates'
+validity (RSA and ECDSA P-256/P-384 only; no revocation check). The two tiers stay separate: an
+invalid token leaves `authentic` untouched and exits 2 instead of 1. `--cafile` is still
+rejected in strict mode. `legally_qualified` is `null`; `--tsa-qualified` makes it
+`asserted_by_caller`, which records your claim and proves nothing: neither a valid receipt
+signature nor RFC 3161 conformance establishes legal qualification.
 
 The human-readable mode also checks that the chain is one tenant's, numbered contiguously
 from `sequence_no` 1, with no repeated link. A file whose first receipt is not seq 1 fails
@@ -159,6 +166,8 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 `src/bin/reede.rs` is an early command-line front end. What it does today:
 - `reede serve` and `reede ingest check` (built with `--features ingest`): see above and
   [docs/ingest.md](docs/ingest.md).
+- `reede serve --policy <toml>` also answers `POST /api/v1/reede/check`, a pre-call allow / deny /
+  needs_approval decision that is receipted: [docs/check.md](docs/check.md).
 
 - `reede deploy --manifest <agent.toml>` validates a manifest with `parse_manifest_v1` and
   reports `VALIDATED`. It does not deploy or start an agent.
@@ -170,7 +179,13 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 - `reede tasks [--limit N]`, `reede tasks <id>`, `reede kill <id> [--wait]` and
   `reede lease <id>` call the tenant-scoped lifecycle API when Reede is built with
   `--features cli`. Without that feature they report that the HTTP client is unavailable.
-- `reede policy` and `reede logs` are not implemented. There is no `reede run` command.
+- Managed BYOA (`--features cli`; needs `TECTIC_API_KEY`, optional `TECTIC_API_URL`, default
+  `https://api.tectic.ai`): `reede run <image> [--env K=V] [--file PATH] -- <cmd>` runs once and
+  exits with the command's code; `reede sandbox create|exec|status|cp|ls|show|pause|resume|stop|start|rm|fork|denials`
+  drives a long-running sandbox; `reede deploy <dir> --image I --cmd "..."` uploads a directory,
+  then runs the command as the sandbox's main process (no exec timeout, never idle-paused).
+  `--env` values are visible in this machine's process list. `reede sandbox --help` lists them.
+- `reede policy` and `reede logs` are not implemented.
 
 ## Status
 

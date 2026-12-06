@@ -30,7 +30,7 @@ The `reede-verify` binary performs **offline signature-over-hash verification**:
 
 1. **Chain Linkage**: Verifies `prev_hash` pointer chaining across sequential links.
 2. **Signature Verification**: Verifies Ed25519 signature over the ASCII hex string bytes of `r.content_hash.as_bytes()`.
-3. **Timestamp Presence**: Reports whether an RFC 3161 TSA token string is attached (`TOKEN PRESENT (NOT VALIDATED)` vs `ABSENT`).
+3. **Timestamp Presence**: Reports whether an RFC 3161 TSA token string is attached (`TOKEN PRESENT (NOT VALIDATED)` vs `ABSENT`) in the human-readable mode; strict mode can validate it with `--tsa-ca` (see the README).
 
 > [!IMPORTANT]
 > **Verifier Scope Limit**: `reede-verify` confirms that an Ed25519 signature matches the `content_hash` string; it does **not** recompute the content-hash from raw application payload bytes. Payload-level field verification is performed by individual runtime producers (`reede` or the host application runtime).

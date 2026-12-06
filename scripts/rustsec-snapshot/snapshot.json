@@ -13,6 +13,7 @@
     "async-trait",
     "atomic-waker",
     "autocfg",
+    "base16ct",
     "base64",
     "base64ct",
     "bitflags",
@@ -24,22 +25,29 @@
     "cfg_aliases",
     "chacha20",
     "chrono",
+    "cms",
     "const-oid",
     "core-foundation-sys",
     "cpufeatures",
+    "crypto-bigint",
     "crypto-common",
     "curve25519-dalek",
     "curve25519-dalek-derive",
     "der",
+    "der_derive",
     "digest",
     "displaydoc",
+    "ecdsa",
     "ed25519",
     "ed25519-dalek",
     "either",
+    "elliptic-curve",
     "equivalent",
     "errno",
+    "ff",
     "fiat-crypto",
     "find-msvc-tools",
+    "flagset",
     "form_urlencoded",
     "futures-channel",
     "futures-core",
@@ -47,8 +55,10 @@
     "futures-util",
     "generic-array",
     "getrandom",
+    "group",
     "hashbrown",
     "hex",
+    "hmac",
     "http",
     "http-body",
     "http-body-util",
@@ -74,6 +84,7 @@
     "js-sys",
     "lazy_static",
     "libc",
+    "libm",
     "litemap",
     "lock_api",
     "log",
@@ -82,15 +93,23 @@
     "memchr",
     "mio",
     "nu-ansi-term",
+    "num-bigint-dig",
+    "num-integer",
+    "num-iter",
     "num-traits",
     "once_cell",
+    "p256",
+    "p384",
     "parking_lot",
     "parking_lot_core",
+    "pem-rfc7468",
     "percent-encoding",
     "pin-project-lite",
+    "pkcs1",
     "pkcs8",
     "potential_utf",
     "ppv-lite86",
+    "primeorder",
     "proc-macro2",
     "prost",
     "prost-derive",
@@ -108,7 +127,9 @@
     "regex-automata",
     "regex-syntax",
     "reqwest",
+    "rfc6979",
     "ring",
+    "rsa",
     "rustc-hash",
     "rustc_version",
     "rustls",
@@ -117,6 +138,7 @@
     "rustversion",
     "ryu",
     "scopeguard",
+    "sec1",
     "semver",
     "serde",
     "serde_core",
@@ -132,6 +154,7 @@
     "slab",
     "smallvec",
     "socket2",
+    "spin",
     "spki",
     "stable_deref_trait",
     "subtle",
@@ -143,6 +166,8 @@
     "thread_local",
     "tinystr",
     "tinyvec",
+    "tls_codec",
+    "tls_codec_derive",
     "tokio",
     "tokio-macros",
     "tokio-rustls",
@@ -196,6 +221,7 @@
     "windows_x86_64_msvc",
     "winnow",
     "writeable",
+    "x509-cert",
     "yoke",
     "yoke-derive",
     "zerocopy",
@@ -203,6 +229,7 @@
     "zerofrom",
     "zerofrom-derive",
     "zeroize",
+    "zeroize_derive",
     "zerotrie",
     "zerovec",
     "zerovec-derive",
@@ -7012,6 +7039,11 @@
       "size": 948
     },
     {
+      "path": "crates/rand/RUSTSEC-2026-0097.md",
+      "sha": "8682f0b8caa97451376124e2720fbe8b6adcf6c3",
+      "size": 1874
+    },
+    {
       "path": "crates/rand_core/RUSTSEC-2019-0035.md",
       "sha": "d475ca1278107854fd7a168cfc299e74c3a3e729",
       "size": 692
@@ -7020,11 +7052,6 @@
       "path": "crates/rand_core/RUSTSEC-2021-0023.md",
       "sha": "ca243d158653df49351f11830bcd5d332f039dfe",
       "size": 959
-    },
-    {
-      "path": "crates/rand/RUSTSEC-2026-0097.md",
-      "sha": "8682f0b8caa97451376124e2720fbe8b6adcf6c3",
-      "size": 1874
     },
     {
       "path": "crates/ring/RUSTSEC-2025-0007.md",
@@ -7040,6 +7067,11 @@
       "path": "crates/ring/RUSTSEC-2025-0010.md",
       "sha": "68572a5cb9cd5d1afedb2b7c251515431fc3eb9a",
       "size": 581
+    },
+    {
+      "path": "crates/rsa/RUSTSEC-2023-0071.md",
+      "sha": "35ffb79969660357b04775c3968339f8cb03fbe8",
+      "size": 1937
     },
     {
       "path": "crates/rustls-webpki/RUSTSEC-2023-0053.md",
@@ -7147,6 +7179,21 @@
       "size": 984
     },
     {
+      "path": "crates/spin/RUSTSEC-2019-0013.md",
+      "sha": "0d8d7426c04448db22452280588251bb268d6364",
+      "size": 1592
+    },
+    {
+      "path": "crates/spin/RUSTSEC-2019-0031.md",
+      "sha": "e917db93526d8db19fc35e7a01ae2be98bce044c",
+      "size": 797
+    },
+    {
+      "path": "crates/spin/RUSTSEC-2023-0031.md",
+      "sha": "db29354bab71a0ae07a351e822718114c015289e",
+      "size": 484
+    },
+    {
       "path": "crates/thread_local/RUSTSEC-2022-0006.md",
       "sha": "f5b97de3d321ea1951e56df51ac0be2ba2af8de2",
       "size": 585
@@ -7210,6 +7257,11 @@
       "path": "crates/zerocopy/RUSTSEC-2023-0074.md",
       "sha": "6bc9db6d2f4b255fbe5a1dc7dcad9c04d7e9da2d",
       "size": 1765
+    },
+    {
+      "path": "crates/zeroize_derive/RUSTSEC-2021-0115.md",
+      "sha": "d04937adf9577ed0998aae50943ba5c8d08e6aeb",
+      "size": 637
     },
     {
       "path": "crates/zerovec-derive/RUSTSEC-2024-0346.md",

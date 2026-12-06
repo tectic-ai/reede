@@ -15,10 +15,14 @@ The feature is off by default; the default build and the `verify` binary are unc
 
 ```text
 cargo install --path . --features ingest
-reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--allow-remote]
-reede ingest check --out <dir> [--pubkey <hex>]
+reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--sig ed25519|es256] [--allow-remote]
+reede ingest check --out <dir> [--pubkey <hex|es256:hex>]
 ```
 
+- `--sig es256` makes a new directory sign with a local ECDSA P-256 key (`signing.key` holds the
+  scalar; `pubkey.hex` holds `es256:<hex>`). Ed25519 is the default. A directory keeps its
+  algorithm: reopening it with the other one is refused. A hosted deployment keeps the ES256 key
+  in a KMS instead (`design/es256-signatures.md`).
 - Binds loopback by default. A non-loopback `--listen` is refused unless `--allow-remote`;
   the server has no authentication and no TLS, so put it behind something that has both.
 - `POST /v1/traces` with `application/x-protobuf` (what the Python OTel exporter sends) or

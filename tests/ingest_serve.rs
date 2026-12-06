@@ -588,3 +588,191 @@ async fn check_can_pin_the_public_key() {
     fails(run(&hex::encode(other.verifying_key().to_bytes())), "FAIL");
     fails(run("not-hex"), "--pubkey");
 }
+
+async fn start_with_policy(dir: &Path, toml: Option<&str>) -> std::net::SocketAddr {
+    let ingest = Ingest::open(dir, "local").await.unwrap();
+    let mut server = Server::bind("127.0.0.1:0".parse().unwrap(), false, ingest)
+        .await
+        .unwrap();
+    if let Some(t) = toml {
+        server = server.with_check_policy(&reede::check::LocalPolicy::from_toml(t).unwrap());
+    }
+    let addr = server.local_addr();
+    tokio::spawn(server.run());
+    addr
+}
+
+async fn check_call(
+    addr: std::net::SocketAddr,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    let (status, out) = post(
+        addr,
+        "/api/v1/reede/check",
+        Some("application/json"),
+        body.to_string().as_bytes(),
+    )
+    .await;
+    (
+        status,
+        serde_json::from_slice(&out).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+const POLICY: &str = r#"
+budget_credits = 100
+hitl_above_credits = 50
+egress_allowlist = ["api.example.com"]
+[[resource_grants]]
+resource = "search/*"
+actions = ["invoke"]
+"#;
+
+#[tokio::test]
+async fn local_check_decides_receipts_every_decision_and_the_chain_still_verifies() {
+    let dir = tmp("check");
+    let addr = start_with_policy(&dir, Some(POLICY)).await;
+    let allow = serde_json::json!({"kind":"tool","name":"search/web","target_host":"api.example.com","est_credits":30,"trace_id":"abc"});
+    let (s, a) = check_call(addr, allow).await;
+    assert_eq!((s, a["decision"].as_str()), (200, Some("allow")));
+    assert!(a["receipt_id"].as_str().is_some());
+    let (_, d) = check_call(addr, serde_json::json!({"kind":"tool","name":"shell/exec"})).await;
+    assert_eq!(d["decision"], "deny");
+    let (_, d) = check_call(
+        addr,
+        serde_json::json!({"kind":"tool","name":"search/web","target_host":"evil.example.org"}),
+    )
+    .await;
+    assert_eq!(d["decision"], "deny");
+    let (_, n) = check_call(
+        addr,
+        serde_json::json!({"kind":"tool","name":"search/web","est_credits":60}),
+    )
+    .await;
+    assert_eq!(n["decision"], "needs_approval");
+    assert!(n["approval_id"].as_str().is_some());
+    // 30 allowed so far: 30 + 80 is over the 100 ceiling (checked before the approval threshold)
+    let (_, d) = check_call(
+        addr,
+        serde_json::json!({"kind":"tool","name":"search/web","est_credits":80}),
+    )
+    .await;
+    assert_eq!(d["decision"], "deny");
+    // a span and a check share one chain
+    let (s, _) = post(addr, "/v1/traces", Some(PB), &three_spans().encode_to_vec()).await;
+    assert_eq!(s, 200);
+
+    let c = chain(&dir);
+    assert_eq!(c.len(), 5 + 3, "five decisions and three spans, one chain");
+    assert!(c[0]["subject_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("check:local/"));
+    assert_eq!(c[0]["task_id"], a["receipt_id"]);
+    let v = verify_cli(&dir);
+    assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stderr));
+    let k = check_cli(&dir);
+    assert!(k.status.success(), "{}", String::from_utf8_lossy(&k.stderr));
+    // tampering with a decision record is caught by `ingest check`
+    let f = dir.join("spans/1.json");
+    let t = std::fs::read_to_string(&f)
+        .unwrap()
+        .replace("search/web", "shell/exec");
+    std::fs::write(&f, t).unwrap();
+    fails(check_cli(&dir), "span file does not match");
+}
+
+#[tokio::test]
+async fn local_check_without_a_policy_denies_and_bad_input_is_400() {
+    let dir = tmp("check-nopolicy");
+    let addr = start_with_policy(&dir, None).await;
+    let (s, d) = check_call(addr, serde_json::json!({"kind":"tool","name":"search/web"})).await;
+    assert_eq!((s, d["decision"].as_str()), (200, Some("deny")));
+    let (s, _) = check_call(addr, serde_json::json!({"kind":"tool","name":""})).await;
+    assert_eq!(s, 400);
+    let (s, _) = post(
+        addr,
+        "/api/v1/reede/check",
+        Some("application/json"),
+        b"{nope",
+    )
+    .await;
+    assert_eq!(s, 400);
+    let (s, _) = post(addr, "/api/v1/reede/check", Some(PB), b"x").await;
+    assert_eq!(s, 415);
+    assert_eq!(chain(&dir).len(), 1, "only the valid decision was sealed");
+}
+
+#[tokio::test]
+async fn es256_serve_seals_receipts_that_verify_and_the_algorithm_cannot_be_swapped() {
+    let dir = tmp("es256");
+    let ingest = Ingest::open_with(&dir, "local", ingest::SigAlg::Es256)
+        .await
+        .unwrap();
+    let pubkey = ingest.pubkey_hex();
+    assert!(pubkey.starts_with("es256:"), "{pubkey}");
+    let server = Server::bind("127.0.0.1:0".parse().unwrap(), false, ingest)
+        .await
+        .unwrap();
+    let addr = server.local_addr();
+    tokio::spawn(server.run());
+    let (status, _) = post(addr, "/v1/traces", Some(PB), &three_spans().encode_to_vec()).await;
+    assert_eq!(status, 200);
+
+    let c = chain(&dir);
+    assert_eq!(c.len(), 3);
+    assert!(c[0]["signer_key_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("es256:"));
+    assert_eq!(c[0]["signature"].as_str().unwrap().len(), 128);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("pubkey.hex"))
+            .unwrap()
+            .trim(),
+        pubkey
+    );
+    let out = verify_cli(&dir);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("SIGNATURES: VERIFIED (es256, 3 links)"));
+    let out = check_cli(&dir);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // tampering is caught
+    let mut broken = c.clone();
+    broken[1]["credits_spent"] = 5.into();
+    std::fs::write(dir.join("chain.json"), serde_json::to_vec(&broken).unwrap()).unwrap();
+    assert!(!verify_cli(&dir).status.success());
+    std::fs::write(dir.join("chain.json"), serde_json::to_vec(&c).unwrap()).unwrap();
+
+    // the directory keeps its algorithm: Ed25519 over an ES256 key is refused, ES256 reopens
+    let err = Ingest::open(&dir, "local")
+        .await
+        .err()
+        .expect("must refuse");
+    assert!(err.contains("pubkey.hex does not match"), "{err}");
+    Ingest::open_with(&dir, "local", ingest::SigAlg::Es256)
+        .await
+        .unwrap();
+
+    // the real binary rejects an unknown algorithm before creating anything
+    let out = Command::new(env!("CARGO_BIN_EXE_reede"))
+        .args([
+            "serve",
+            "--out",
+            tmp("badsig").to_str().unwrap(),
+            "--sig",
+            "rsa",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}

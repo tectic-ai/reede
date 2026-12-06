@@ -34,7 +34,10 @@ Actual named language reports are emitted even with ordinary Cargo test capture.
 The shared verification case uses the reede-v2 vector as the primary receipt
 (accepted as a trusted-head segment, rejected under `require_genesis`, and
 rejected after tampering with credits, sequence_no or timestamp) and keeps the
-reede-v1 vector to show legacy receipts are still recomputed and accepted.
+reede-v1 vector to show legacy receipts are still recomputed and accepted. It also runs the
+ES256 vector (accepted; tampered, Ed25519-key and the negative vectors refused) and the
+Ed25519-then-ES256 mixed chain (accepted with both keys, refused with either alone); the SDKs
+pass the keys straight through to the shipping verifier.
 
 The tests preserve the clients' authority, route/UUID validation, immutable tool
 review, redirect refusal, read-only retry, opaque error and offline verification

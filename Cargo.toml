@@ -1,6 +1,6 @@
 [package]
 name = "reede"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 # Verified: `cargo +1.89.0 test --locked` passes (2026-10-03). Older toolchains
 # are untested, not known-broken.
@@ -9,7 +9,6 @@ license = "Apache-2.0"
 description = "Governed runtime for AI agents: budget, egress, grants and leases checked per run, with signed, hash-chained receipts that verify offline."
 readme = "README.md"
 repository = "https://github.com/NMA-vc/reede"
-homepage = "https://github.com/NMA-vc/reede"
 keywords = ["agents", "receipts", "opentelemetry", "audit", "governance"]
 categories = ["cryptography", "development-tools"]
 # The sdk-conformance test needs sdk/ at run time; it is opt-in and not run from the packaged crate.
@@ -25,6 +24,9 @@ base64 = "0.21"
 chrono = { version = "0.4", features = ["serde"] }
 ed25519-dalek = { version = "2.1", features = ["serde"] }
 hex = "0.4"
+# ES256 receipt signatures (docs/design/es256-signatures.md) and, with rfc3161, ECDSA P-256 token
+# signatures. Always on; pkcs8 is what the RFC 3161 certificate parser needs.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 rand = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 
@@ -43,21 +45,54 @@ uuid = { version = "1.6", features = ["v4", "serde"] }
 # default build (and the `verify` binary) carries no HTTP client. External crate only: the
 # one-way rule (no host-application crate in reede's graph) holds with the feature on.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+# The credential gateway streams a guest's request body into reqwest (`Body::wrap` takes an
+# http_body::Body). Already in the graph through reqwest; optional, `host` only.
+bytes = { version = "1", optional = true }
+http-body = { version = "1", optional = true }
+libc = { version = "0.2", optional = true }
 
 # `reede serve`: a local OTLP/HTTP trace ingest that seals each span into a receipt. Optional,
 # so the default build and the `verify` binary carry no protobuf runtime. Apache-2.0 only.
 prost = { version = "0.14", default-features = false, features = ["derive", "std"], optional = true }
 
+# `verify --tsa-ca`: pure-Rust RFC 3161 token validation (CMS signature, imprint, chain, validity).
+# Optional, so library users and the default build carry no CMS/X.509/RSA/EC stack.
+cms = { version = "0.2.3", optional = true }
+der = { version = "0.7.10", features = ["alloc"], optional = true }
+x509-cert = { version = "0.2.5", optional = true }
+const-oid = { version = "0.9.6", optional = true }
+rsa = { version = "0.9.10", default-features = false, features = ["std", "sha2"], optional = true }
+p384 = { version = "0.13.1", default-features = false, features = ["ecdsa", "pkcs8", "std"], optional = true }
+
 [features]
 default = []
+rfc3161 = ["dep:cms", "dep:der", "dep:x509-cert", "dep:const-oid", "dep:rsa", "dep:p384"]
 cli = ["dep:reqwest"]
 ingest = ["dep:prost"]
+# `reede-host`: the sandbox agent for a gVisor host. reqwest (already optional for `cli`) is the
+# credential gateway's TLS client to its one upstream.
+host = ["dep:reqwest", "dep:http-body", "dep:bytes", "dep:libc"]
 # Explicit cross-language transport gate; default Rust tests need neither runtime.
 sdk-conformance = []
+
+[[bin]]
+name = "reede-host"
+path = "src/bin/reede_host.rs"
+required-features = ["host"]
+
+# Runs inside each BYOA sandbox (built static, bind-mounted read-only by reede-host).
+[[bin]]
+name = "reede-exec-agent"
+path = "src/bin/reede_exec_agent.rs"
+required-features = ["host"]
 
 # Runs the real binary against a local stub server; needs the HTTP client.
 [[test]]
 name = "cli_http"
+required-features = ["cli"]
+
+[[test]]
+name = "sandbox_cli"
 required-features = ["cli"]
 
 [[test]]
@@ -71,3 +106,7 @@ required-features = ["ingest"]
 [[test]]
 name = "ingest_runs"
 required-features = ["ingest"]
+
+[[test]]
+name = "rfc3161"
+required-features = ["rfc3161"]

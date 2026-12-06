@@ -107,8 +107,16 @@ pub fn verify_inclusion(
     sibs.next().is_none() && &acc == expected
 }
 
-/// Schema tag of [`ProofDoc`], the file `reede anchor verify --proof` reads.
+/// Schema tag of [`ProofDoc`], the file `reede anchor verify --proof` reads, when no anchor is
+/// batched. A v1 verifier reads it unchanged.
 pub const PROOF_SCHEMA: &str = "reede-byoa-proof-v1";
+
+/// Schema tag of a [`ProofDoc`] in which at least one anchor carries a [`BatchInclusion`]. A new
+/// tag, so a v1 verifier refuses the file instead of reporting its tokens as tampered.
+pub const PROOF_SCHEMA_V2: &str = "reede-byoa-proof-v2";
+
+/// Domain tag of [`batch_digest`].
+pub const BATCH_DOMAIN: &[u8] = b"reede-anchor-batch-v1";
 
 /// Domain tag of [`anchor_digest`].
 pub const ANCHOR_DOMAIN: &[u8] = b"reede-anchor-v1";
@@ -156,6 +164,39 @@ pub fn entry_digest_hex(chain_key: &str, a: &AnchorEntry) -> Option<String> {
     )))
 }
 
+/// The 32 bytes the RFC 3161 token of a batch covers. A batch is a Merkle tree (same
+/// construction as above) whose leaves are the hex [`anchor_digest`]s of many anchors, usually
+/// of many chains, so one token anchors them all:
+///
+/// `SHA-256("reede-anchor-batch-v1" || 0x00 || leaf_count_be64 || batch_root)`
+pub fn batch_digest(leaf_count: u64, batch_root: &Hash) -> Hash {
+    let mut h = Sha256::new();
+    h.update(BATCH_DOMAIN);
+    h.update([0x00]);
+    h.update(leaf_count.to_be_bytes());
+    h.update(batch_root);
+    h.finalize().into()
+}
+
+/// What the anchor's token must cover, as hex: the anchor digest itself when the anchor is not
+/// batched, else the [`batch_digest`] of its batch, but only after the anchor digest is proven to
+/// be leaf `index` of the batch root. `None` = malformed, or not in the batch (both are tamper).
+pub fn token_digest_hex(chain_key: &str, a: &AnchorEntry) -> Option<String> {
+    let own = entry_digest_hex(chain_key, a)?;
+    let Some(b) = &a.batch else {
+        return Some(own);
+    };
+    let batch_root = decode_hash(&b.root)?;
+    let sibs: Vec<Hash> = b
+        .siblings
+        .iter()
+        .map(|s| decode_hash(s))
+        .collect::<Option<_>>()?;
+    let count = u64::try_from(b.leaf_count).ok()?;
+    verify_inclusion(&own, b.index, b.leaf_count, &sibs, &batch_root)
+        .then(|| hex::encode(batch_digest(count, &batch_root)))
+}
+
 /// Operator-facing label for the timestamp authority, shown wherever an anchor is presented.
 /// `tsa_qualified` is operator-asserted in the proof file; nothing here checks it.
 pub fn tsa_label(qualified: bool) -> &'static str {
@@ -164,6 +205,16 @@ pub fn tsa_label(qualified: bool) -> &'static str {
     } else {
         "interim, not qualified"
     }
+}
+
+/// Where an anchor sits in the batch its token covers: its hex [`anchor_digest`] is leaf
+/// `index` of a `leaf_count`-leaf tree with root `root` (hex); `siblings` are hex, leaf to root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchInclusion {
+    pub leaf_count: usize,
+    pub index: usize,
+    pub root: String,
+    pub siblings: Vec<String>,
 }
 
 /// Inclusion of one receipt in an anchor's tree.
@@ -196,6 +247,9 @@ pub struct AnchorEntry {
     /// Inclusion proofs for the receipts of the slice this anchor covers.
     #[serde(default)]
     pub inclusion: Vec<Inclusion>,
+    /// Set when the token covers a batch of anchors rather than this anchor alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<BatchInclusion>,
 }
 
 /// The whole proof: a chain slice, the anchors over it and the signing key.
@@ -344,6 +398,81 @@ mod tests {
         assert_ne!(base, anchor_digest("acme#byoa", 1, 3, 4, &r));
         assert_ne!(base, anchor_digest("acme#byoa", 1, 3, 3, &[0; 32]));
         assert_ne!(base, r);
+    }
+
+    fn entry(root: &Hash) -> AnchorEntry {
+        AnchorEntry {
+            from_seq: 1,
+            to_seq: 3,
+            leaf_count: 3,
+            merkle_root: hex::encode(root),
+            tsa_url: "t".into(),
+            tsa_qualified: false,
+            tsa_token: None,
+            status: "anchored".into(),
+            anchored_at: None,
+            inclusion: vec![],
+            batch: None,
+        }
+    }
+
+    /// Pinned vector (also in docs/anchor.md): the published anchor digest above as leaf 0 of a
+    /// 3-leaf batch with "receipt-1" and "receipt-2" as the other two leaves.
+    #[test]
+    fn batched_token_digest_vector_and_tamper() {
+        let r = root(&refs(&hashes(3))).unwrap();
+        let mut a = entry(&r);
+        let own = entry_digest_hex("acme#byoa", &a).unwrap();
+        assert_eq!(
+            own,
+            "a1e7f856860824a193192cbbdadaf8edff2c19d91cd9f749ea71f6c98aadb794"
+        );
+        // unbatched: the token covers the anchor digest, as in v1
+        assert_eq!(token_digest_hex("acme#byoa", &a).unwrap(), own);
+        let h = hashes(3);
+        let leaves = [own.as_str(), h[1].as_str(), h[2].as_str()];
+        let broot = root(&leaves).unwrap();
+        a.batch = Some(BatchInclusion {
+            leaf_count: 3,
+            index: 0,
+            root: hex::encode(broot),
+            siblings: inclusion_proof(&leaves, 0)
+                .unwrap()
+                .iter()
+                .map(hex::encode)
+                .collect(),
+        });
+        let want = hex::encode(batch_digest(3, &broot));
+        assert_eq!(token_digest_hex("acme#byoa", &a).unwrap(), want);
+        assert_eq!(
+            want, "a99993502d172ac0ad8921c9978aac7b4347b12ee79dfa0542ca641cd78718b5",
+            "pinned batch digest"
+        );
+        // another chain, range or root is not in the batch; nor is a wrong index or sibling
+        assert!(token_digest_hex("globex#byoa", &a).is_none());
+        let mut t = a.clone();
+        t.to_seq = 4;
+        t.leaf_count = 4;
+        assert!(token_digest_hex("acme#byoa", &t).is_none());
+        let mut t = a.clone();
+        t.batch.as_mut().unwrap().index = 1;
+        assert!(token_digest_hex("acme#byoa", &t).is_none());
+        let mut t = a.clone();
+        t.batch.as_mut().unwrap().siblings[0] = "00".repeat(32);
+        assert!(token_digest_hex("acme#byoa", &t).is_none());
+        // a root does not commit to its leaf count; the batch digest does, so a claimed count
+        // changes what the token must cover and the real token no longer matches
+        let mut t = a.clone();
+        t.batch.as_mut().unwrap().leaf_count = 4;
+        assert_ne!(
+            token_digest_hex("acme#byoa", &t).as_deref(),
+            Some(want.as_str())
+        );
+        // the batch digest binds the count and is never the bare root or an anchor digest
+        assert_ne!(batch_digest(3, &broot), batch_digest(4, &broot));
+        assert_ne!(batch_digest(3, &broot), broot);
+        // an unbatched v1 entry serializes without the field
+        assert!(!serde_json::to_string(&entry(&r)).unwrap().contains("batch"));
     }
 
     #[test]

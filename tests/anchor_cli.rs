@@ -5,7 +5,8 @@
 //! Exit codes: 0 complete, 1 tampered/malformed, 2 incomplete.
 
 use reede::anchor::{
-    anchor_digest, entry_digest_hex, inclusions, root, AnchorEntry, ProofDoc, PROOF_SCHEMA,
+    anchor_digest, batch_digest, entry_digest_hex, inclusion_proof, inclusions, root, AnchorEntry,
+    BatchInclusion, ProofDoc, PROOF_SCHEMA, PROOF_SCHEMA_V2,
 };
 use reede::receipt::{
     emit_execution_receipt, ExecutionReceipt, InMemoryReceiptSigner, InMemoryReceiptStore,
@@ -88,6 +89,7 @@ fn doc(
         anchored_at: None,
         tsa_token: token,
         inclusion: inclusions(&leaves, &seqs),
+        batch: None,
     };
     ProofDoc {
         schema: PROOF_SCHEMA.into(),
@@ -496,4 +498,85 @@ async fn a_real_token_over_the_structured_digest_verifies_and_others_do_not() {
         "{}",
         r.out
     );
+}
+
+/// One token over a batch of anchor digests (one per chain) anchors each of them: the proof of
+/// one chain carries its anchor's path into the batch root. Both directions.
+#[tokio::test]
+async fn a_batched_token_verifies_through_the_batch_path_and_tampering_does_not() {
+    if !openssl_ts() {
+        eprintln!("SKIPPED: openssl ts is not available");
+        return;
+    }
+    let d = scratch();
+    let ca = make_tsa(&d, "good");
+    let ca_s = ca.to_str().unwrap();
+    let (mut t, pk) = chain(5).await;
+    let pin = ["--pubkey", pk.as_str(), "--cafile", ca_s];
+    // this anchor at index 1 of 3; the other two leaves stand for other tenants' anchor digests
+    let own = entry_digest_hex(&t.chain_key, &t.anchors[0]).unwrap();
+    let others = [hex::encode([1u8; 32]), hex::encode([2u8; 32])];
+    let leaves = [others[0].as_str(), own.as_str(), others[1].as_str()];
+    let broot = root(&leaves).unwrap();
+    t.schema = PROOF_SCHEMA_V2.into();
+    t.anchors[0].batch = Some(BatchInclusion {
+        leaf_count: 3,
+        index: 1,
+        root: hex::encode(broot),
+        siblings: inclusion_proof(&leaves, 1)
+            .unwrap()
+            .iter()
+            .map(hex::encode)
+            .collect(),
+    });
+    anchor_it(
+        &mut t,
+        tsa_response(&d.join("good"), &hex::encode(batch_digest(3, &broot))),
+    );
+
+    let r = run(&d, &t, &pin);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(
+        r.out
+            .contains("ANCHORING:  ANCHORED (interim, not qualified)"),
+        "{}",
+        r.out
+    );
+    assert!(
+        r.out
+            .contains(&format!("batch {} (3 anchors)", hex::encode(broot))),
+        "{}",
+        r.out
+    );
+    println!("{}", r.out);
+
+    // a batch path that does not lead to the root is tamper, with or without --cafile
+    let mut bad = t.clone();
+    bad.anchors[0].batch.as_mut().unwrap().siblings[0] = hex::encode([9u8; 32]);
+    for args in [&pin[..], &["--pubkey", pk.as_str()][..]] {
+        let r = run(&d, &bad, args);
+        assert_eq!(r.code, 1, "{args:?} {}{}", r.out, r.err);
+        assert!(r.err.contains("not in its batch"), "{}", r.err);
+    }
+    // the wrong position in the batch, or a claimed count the token was not made over -> 1
+    let mut moved = t.clone();
+    moved.anchors[0].batch.as_mut().unwrap().index = 0;
+    assert_eq!(run(&d, &moved, &pin).code, 1);
+    let mut counted = t.clone();
+    counted.anchors[0].batch.as_mut().unwrap().leaf_count = 4;
+    assert_eq!(run(&d, &counted, &pin).code, 1);
+    // a token over the anchor's own digest does not stand in for the batch it claims
+    let mut own_token = t.clone();
+    own_token.anchors[0].tsa_token = Some(tsa_response(&d.join("good"), &own));
+    assert_eq!(run(&d, &own_token, &pin).code, 1);
+    // dropping the batch leaves a token over the batch digest, not this anchor's: tamper
+    let mut stripped = t.clone();
+    stripped.anchors[0].batch = None;
+    assert_eq!(run(&d, &stripped, &pin).code, 1);
+    // and an unknown schema is refused
+    let mut v9 = t.clone();
+    v9.schema = "reede-byoa-proof-v9".into();
+    let r = run(&d, &v9, &pin);
+    assert_eq!(r.code, 1);
+    assert!(r.err.contains("unknown proof schema"), "{}", r.err);
 }

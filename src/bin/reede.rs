@@ -36,6 +36,19 @@ async fn main() {
         exit(1);
     }
 
+    // Managed BYOA: `run`, `sandbox ...`, and `deploy <dir>` (the older `deploy --manifest` stays).
+    #[cfg(feature = "cli")]
+    if reede::sandbox_cli::handles(&args) {
+        exit(reede::sandbox_cli::main(&args).await);
+    }
+    #[cfg(not(feature = "cli"))]
+    if matches!(args[1].as_str(), "run" | "sandbox")
+        || (args[1] == "deploy" && !args[2..].iter().any(|a| a == "--manifest" || a == "-m"))
+    {
+        eprintln!("{}", cli::CLI_NOT_AVAILABLE);
+        exit(1);
+    }
+
     match args[1].as_str() {
         "deploy" => {
             let mut manifest_path = None;
@@ -402,8 +415,8 @@ async fn ingest_cli(_args: &[String]) -> i32 {
 
 #[cfg(feature = "ingest")]
 const INGEST_USAGE: &str = "Usage:
-  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--allow-remote]
-  reede ingest check --out <dir> [--pubkey <hex>]
+  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--sig ed25519|es256] [--allow-remote]
+  reede ingest check --out <dir> [--pubkey <hex|es256:hex>]
   reede ingest runs --out <dir> [--trace <id>]";
 
 /// Reject help and unknown flags BEFORE anything is created: `Ok(Some(code))` means print usage
@@ -412,7 +425,7 @@ const INGEST_USAGE: &str = "Usage:
 fn ingest_args_verdict(args: &[String]) -> Option<i32> {
     let (valued, rest): (&[&str], &[String]) =
         match (args[1].as_str(), args.get(2).map(String::as_str)) {
-            ("serve", _) => (&["--listen", "--out", "--tenant"], &args[2..]),
+            ("serve", _) => (&["--listen", "--out", "--tenant", "--sig"], &args[2..]),
             ("ingest", Some("check")) => (&["--out", "--pubkey"], &args[3..]),
             ("ingest", Some("runs")) => (&["--out", "--trace"], &args[3..]),
             ("ingest", Some("-h" | "--help")) => return Some(0),
@@ -478,7 +491,7 @@ async fn ingest_cli(args: &[String]) -> i32 {
             };
         }
         if args.get(2).map(String::as_str) != Some("check") || flag("--out").is_none() {
-            eprintln!("Usage: reede ingest check --out <dir> [--pubkey <hex>]");
+            eprintln!("Usage: reede ingest check --out <dir> [--pubkey <hex|es256:hex>]");
             eprintln!("       reede ingest runs --out <dir> [--trace <id>]");
             return 1;
         }
@@ -504,7 +517,15 @@ async fn ingest_cli(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let ingest = match ingest::Ingest::open(&out, &tenant).await {
+    let alg = match flag("--sig").as_deref() {
+        None | Some("ed25519") => ingest::SigAlg::Ed25519,
+        Some("es256") => ingest::SigAlg::Es256,
+        Some(other) => {
+            eprintln!("reede serve: --sig must be ed25519 or es256, got {other:?}");
+            return 2;
+        }
+    };
+    let ingest = match ingest::Ingest::open_with(&out, &tenant, alg).await {
         Ok(i) => i,
         Err(e) => {
             eprintln!("reede serve: {e}");
@@ -512,15 +533,30 @@ async fn ingest_cli(args: &[String]) -> i32 {
         }
     };
     let pubkey = ingest.pubkey_hex();
+    // --policy <toml>: the leash `POST /api/v1/reede/check` decides against. Without it every
+    // check is denied. A policy file that does not parse stops the server rather than loosening it.
+    let policy = match flag("--policy") {
+        None => reede::check::LocalPolicy::default(),
+        Some(path) => match std::fs::read_to_string(&path)
+            .map_err(|e| format!("{path}: {e}"))
+            .and_then(|t| reede::check::LocalPolicy::from_toml(&t))
+        {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("reede serve: {e}");
+                return 1;
+            }
+        },
+    };
     let server = match ingest::Server::bind(addr, allow_remote, ingest).await {
-        Ok(s) => s,
+        Ok(s) => s.with_check_policy(&policy),
         Err(e) => {
             eprintln!("reede serve: {e}");
             return 1;
         }
     };
     println!(
-        "reede serve: listening on http://{} (POST /v1/traces)",
+        "reede serve: listening on http://{} (POST /v1/traces, POST /api/v1/reede/check)",
         server.local_addr()
     );
     println!(

@@ -10,7 +10,7 @@
 use super::verify_chain_report;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reede::anchor::{
-    entry_digest_hex, inclusion_ok, tsa_label, AnchorEntry, ProofDoc, PROOF_SCHEMA,
+    inclusion_ok, token_digest_hex, tsa_label, AnchorEntry, ProofDoc, PROOF_SCHEMA, PROOF_SCHEMA_V2,
 };
 use reede::receipt::{recompute_content_hash, ExecutionReceipt, REEDE_V1_FORMAT};
 use std::fs;
@@ -114,7 +114,7 @@ fn verify(
     expected_chain_key: Option<&str>,
     cafile: Option<&str>,
 ) -> Result<(String, bool), String> {
-    if doc.schema != PROOF_SCHEMA {
+    if doc.schema != PROOF_SCHEMA && doc.schema != PROOF_SCHEMA_V2 {
         return fail(format!("unknown proof schema '{}'", doc.schema));
     }
     if doc.receipts.is_empty() {
@@ -270,8 +270,11 @@ fn verify(
             (Rank::Failed, _) => "FAILED".to_string(),
             _ => "no token (pending)".to_string(),
         };
+        let batch = a.batch.as_ref().map_or(String::new(), |b| {
+            format!(" batch {} ({} anchors)", b.root, b.leaf_count)
+        });
         out.push_str(&format!(
-            "ANCHOR:     seq {}..{} root {} tsa {} ({}) {state}\n",
+            "ANCHOR:     seq {}..{} root {}{batch} tsa {} ({}) {state}\n",
             a.from_seq,
             a.to_seq,
             a.merkle_root,
@@ -321,15 +324,17 @@ fn anchor_rank(
         // pending, or "anchored" without a token: nothing to validate.
         _ => return Ok((Rank::Pending, None)),
     };
-    let Some(ca) = cafile else {
-        return Ok((Rank::NotValidated, None));
-    };
-    let digest = entry_digest_hex(chain_key, a).ok_or_else(|| {
+    // Checked before the CA question: a batch path that does not lead to its root is tamper
+    // whether or not the token can be validated.
+    let digest = token_digest_hex(chain_key, a).ok_or_else(|| {
         format!(
-            "FAIL: anchor {}..{} has a malformed root",
+            "FAIL: anchor {}..{} has a malformed root or is not in its batch",
             a.from_seq, a.to_seq
         )
     })?;
+    let Some(ca) = cafile else {
+        return Ok((Rank::NotValidated, None));
+    };
     match verify_token(token, &digest, ca) {
         Some(gen) => Ok((Rank::Anchored, Some(gen))),
         None => Err(format!(

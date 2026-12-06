@@ -22,9 +22,28 @@ const MAX_CHUNK_LINE: usize = 1024;
 const MAX_CONNS: usize = 32;
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What `POST /api/v1/reede/check` decides against: the policy, the budget ceiling and the
+/// credits allowed so far (estimates of the calls this process allowed, held under one lock).
+pub struct CheckState {
+    policy: crate::policy::DerivedPolicy,
+    ceiling: Option<u64>,
+    spent: Mutex<u64>,
+}
+
+impl CheckState {
+    pub fn new(policy: &crate::check::LocalPolicy) -> Self {
+        Self {
+            policy: policy.derived(),
+            ceiling: policy.budget_credits,
+            spent: Mutex::new(0),
+        }
+    }
+}
+
 pub struct Server {
     listener: TcpListener,
     ingest: Arc<Mutex<Ingest>>,
+    check: Arc<CheckState>,
 }
 
 impl Server {
@@ -45,7 +64,15 @@ impl Server {
         Ok(Server {
             listener,
             ingest: Arc::new(Mutex::new(ingest)),
+            // No policy file: deny by default (an empty policy grants nothing).
+            check: Arc::new(CheckState::new(&crate::check::LocalPolicy::default())),
         })
+    }
+
+    /// Answer `POST /api/v1/reede/check` from this policy instead of the deny-everything default.
+    pub fn with_check_policy(mut self, policy: &crate::check::LocalPolicy) -> Server {
+        self.check = Arc::new(CheckState::new(policy));
+        self
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -67,8 +94,9 @@ impl Server {
                 }
             };
             let ingest = self.ingest.clone();
+            let check = self.check.clone();
             tokio::spawn(async move {
-                handle(stream, ingest).await;
+                handle(stream, ingest, check).await;
                 drop(permit);
             });
         }
@@ -85,13 +113,15 @@ fn bad(msg: &str) -> Reply {
     text(400, "Bad Request", msg)
 }
 
-async fn handle(mut s: TcpStream, ingest: Arc<Mutex<Ingest>>) {
+async fn handle(mut s: TcpStream, ingest: Arc<Mutex<Ingest>>, check: Arc<CheckState>) {
     // Only reading is timed. Once a full request is in, sealing runs to completion.
     let read = tokio::time::timeout(READ_TIMEOUT, read_request(&mut s)).await;
     let reply = match read {
         Err(_) => text(408, "Request Timeout", "request not received in time"),
         Ok(Err(reply)) => reply,
-        Ok(Ok(request)) => process(request, &ingest).await.unwrap_or_else(|r| r),
+        Ok(Ok(request)) => process(request, &ingest, &check)
+            .await
+            .unwrap_or_else(|r| r),
     };
     let head = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -109,6 +139,8 @@ async fn handle(mut s: TcpStream, ingest: Arc<Mutex<Ingest>>) {
 }
 
 struct Request {
+    /// `POST /api/v1/reede/check` (always JSON) rather than `POST /v1/traces`.
+    check: bool,
     json: bool,
     body: Vec<u8>,
 }
@@ -183,14 +215,22 @@ async fn read_request(s: &mut TcpStream) -> Result<Request, Reply> {
         return Err(bad("duplicate content-length"));
     }
 
-    if path.split('?').next() != Some("/v1/traces") {
-        return Err(text(404, "Not Found", "only POST /v1/traces is served"));
-    }
+    let check = match path.split('?').next() {
+        Some("/v1/traces") => false,
+        Some(CHECK_PATH) => true,
+        _ => {
+            return Err(text(
+                404,
+                "Not Found",
+                "only POST /v1/traces and POST /api/v1/reede/check are served",
+            ))
+        }
+    };
     if method != "POST" {
         return Err(text(
             405,
             "Method Not Allowed",
-            "only POST /v1/traces is served",
+            "only POST /v1/traces and POST /api/v1/reede/check are served",
         ));
     }
     let media = header("content-type")
@@ -200,7 +240,7 @@ async fn read_request(s: &mut TcpStream) -> Result<Request, Reply> {
         .unwrap_or("")
         .trim()
         .to_ascii_lowercase();
-    if media != "application/x-protobuf" && media != "application/json" {
+    if media != "application/json" && (check || media != "application/x-protobuf") {
         return Err(text(
             415,
             "Unsupported Media Type",
@@ -252,13 +292,75 @@ async fn read_request(s: &mut TcpStream) -> Result<Request, Reply> {
         buf
     };
     Ok(Request {
+        check,
         json: media == "application/json",
         body,
     })
 }
 
-async fn process(request: Request, ingest: &Mutex<Ingest>) -> Result<Reply, Reply> {
-    let Request { json, body } = request;
+pub const CHECK_PATH: &str = "/api/v1/reede/check";
+
+/// Decide, seal the decision into the local chain, answer. A decision that cannot be sealed is
+/// not answered (500): an `allow` without its receipt would be the unrecorded kind.
+async fn process_check(
+    body: &[u8],
+    ingest: &Mutex<Ingest>,
+    check: &CheckState,
+) -> Result<Reply, Reply> {
+    use crate::check::{decide, record, Budget, CheckRequest, Decision};
+    let req: CheckRequest =
+        serde_json::from_slice(body).map_err(|e| bad(&format!("malformed check request: {e}")))?;
+    req.validate().map_err(|e| bad(&e))?;
+    let mut spent = check.spent.lock().await;
+    let budget = Budget {
+        ceiling_credits: check.ceiling,
+        spent_credits: *spent,
+    };
+    let out = decide(&check.policy, &budget, &req);
+    let id = uuid::Uuid::new_v4();
+    // shortcut: needs_approval gets an id but nothing resolves it locally; the guest treats it
+    // as a stop. Upgrade when `reede serve` grows an approval inbox.
+    let approval_id =
+        (out.decision == Decision::NeedsApproval).then(|| uuid::Uuid::new_v4().to_string());
+    let rec = record(&id.to_string(), &req, &out, approval_id.as_deref());
+    if let Err(e) = ingest.lock().await.seal_check(id, &rec).await {
+        eprintln!("check: could not seal the decision: {e}");
+        return Err(text(
+            500,
+            "Internal Server Error",
+            "could not record the decision",
+        ));
+    }
+    if out.decision == Decision::Allow {
+        *spent = spent.saturating_add(req.est_credits.unwrap_or(0));
+    }
+    let answer = serde_json::json!({
+        "decision": out.decision,
+        "reason": out.reason,
+        "approval_id": approval_id,
+        "receipt_id": id.to_string(),
+    });
+    Ok(Reply(
+        200,
+        "OK",
+        "application/json",
+        answer.to_string().into_bytes(),
+    ))
+}
+
+async fn process(
+    request: Request,
+    ingest: &Mutex<Ingest>,
+    check: &CheckState,
+) -> Result<Reply, Reply> {
+    let Request {
+        check: is_check,
+        json,
+        body,
+    } = request;
+    if is_check {
+        return process_check(&body, ingest, check).await;
+    }
     let request: ExportTraceServiceRequest = if json {
         serde_json::from_slice(&body).map_err(|e| bad(&format!("malformed OTLP JSON: {e}")))?
     } else {

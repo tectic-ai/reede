@@ -39,6 +39,36 @@ Vector: `chain_key = "acme#byoa"`, `from_seq = 1`, `to_seq = 3`, `leaf_count = 3
 
 The verifier recomputes the digest from the proof's fields; the file carries no digest of its own.
 
+## Batches: one token for many anchors (`schema: "reede-byoa-proof-v2"`)
+
+An anchorer may timestamp many anchors, usually one per chain, with one token. The batch is a
+Merkle tree built exactly as above, whose leaves are the anchors' digests as lowercase hex
+strings (leaf = SHA-256(`0x00` || UTF-8 bytes of the 64-char hex digest)). The token then covers:
+
+```
+batch_digest = SHA-256( "reede-anchor-batch-v1" || 0x00
+                        || leaf_count (8 bytes big-endian) || batch_root (32 raw bytes) )
+```
+
+A batched anchor in the proof file carries
+`batch: { leaf_count, index, root (hex), siblings: [hex...] }`. The verifier recomputes the
+anchor's own digest, checks that it is leaf `index` of a `leaf_count`-leaf tree with that root,
+and only then validates the token over `batch_digest`. A path that does not lead to the root is
+tamper (exit 1) with or without `--cafile`. The other leaves are other anchors' digests: hashes
+only, they reveal nothing about other chains' receipts.
+
+A proof with at least one batched anchor uses schema `reede-byoa-proof-v2`, so a v1 verifier
+refuses it as an unknown schema instead of reporting its tokens as tampered. Unbatched anchors
+keep the v1 rule (token over the anchor digest), and v1 files verify unchanged.
+
+Vector: the anchor digest above (`a1e7f856...b794`) as leaf 0, with `receipt-1` and
+`receipt-2` (as hex strings) as leaves 1 and 2:
+
+| item | value |
+|---|---|
+| batch root | `9774642e0a8c5044149950c4eb972bfde2eb61271c608e174c8eb16837f65e92` |
+| batch digest (`leaf_count = 3`) | `a99993502d172ac0ad8921c9978aac7b4347b12ee79dfa0542ca641cd78718b5` |
+
 ## Proof file (`schema: "reede-byoa-proof-v1"`)
 
 ```
@@ -47,7 +77,8 @@ The verifier recomputes the digest from the proof's fields; the file carries no 
   anchors:  [{ from_seq, to_seq, leaf_count, merkle_root (hex),
                tsa_url, tsa_qualified, tsa_token (base64, optional),
                status: "pending"|"anchored"|"failed", anchored_at?,
-               inclusion: [{ sequence_no, index, siblings: [hex...] }] }] }
+               inclusion: [{ sequence_no, index, siblings: [hex...] }],
+               batch?: { leaf_count, index, root, siblings: [hex...] } }] }   // v2 only
 ```
 
 The hosted endpoint also adds a top-level `body_status` list (`{ sequence_no, status:

@@ -34,6 +34,8 @@ export interface VerificationReport {
   schema: "reede-verification-v1"; authentic: true; chain_verified: true;
   receipt_count: number; tenant_id: string; head: string;
   completeness: "verified_against_trusted_boundary" | "supplied_segment_only";
-  timestamp: "absent" | "present_not_validated"; legally_qualified: null;
+  timestamp: "absent" | "present_not_validated" | "validated" | "partial" | "invalid"; timestamp_detail?: string; legally_qualified: null | "asserted_by_caller";
+  /** Set when the keys passed were a list or an ES256 key. */
+  signature_algs?: ("ed25519" | "es256")[];
 }
-export function verifyFile(chain: string, publicKey: string, options?: VerificationOptions): Promise<VerificationReport>;
+export function verifyFile(chain: string, publicKey: string | string[], options?: VerificationOptions): Promise<VerificationReport>;

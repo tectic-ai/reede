@@ -1,4 +1,5 @@
 use crate::error::ReedeError;
+use crate::keys::{ReceiptKey, ES256_ID_PREFIX};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -119,13 +120,11 @@ pub fn recompute_content_hash(r: &ExecutionReceipt) -> Option<String> {
     }
 }
 
-/// The signer key id a writer stamps on a reede-v2 receipt: the first 16 hex characters of
-/// SHA-256 over the signer's Ed25519 public key, or `None` when the signer cannot name it.
+/// The signer key id a writer stamps on a reede-v2 receipt: for Ed25519 the first 16 hex characters
+/// of SHA-256 over the public key, for ES256 the same over the SEC1 point behind an `es256:`
+/// prefix, or `None` when the signer cannot name it.
 pub fn signer_key_id(signer: &dyn ReceiptSigner) -> Option<String> {
-    use sha2::{Digest, Sha256};
-    signer
-        .verifying_key_bytes()
-        .map(|key| hex::encode(Sha256::digest(key))[..16].to_string())
+    signer.key_id()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -147,6 +146,26 @@ pub trait ReceiptSigner: Send + Sync {
     /// signer cannot say, and a writer that needs the id refuses such a signer.
     fn verifying_key_bytes(&self) -> Option<[u8; 32]> {
         None
+    }
+
+    /// The public key that verifies this signer's receipts, of either algorithm. The default
+    /// names an Ed25519 key from [`Self::verifying_key_bytes`]; an ES256 signer overrides it.
+    fn receipt_key(&self) -> Option<ReceiptKey> {
+        self.verifying_key_bytes()
+            .and_then(|k| ed25519_dalek::VerifyingKey::from_bytes(&k).ok())
+            .map(ReceiptKey::Ed25519)
+    }
+
+    /// The `signer_key_id` this signer's receipts carry: Ed25519 is the bare 16 hex, ES256 is
+    /// `es256:`-prefixed.
+    fn key_id(&self) -> Option<String> {
+        self.receipt_key().map(|k| k.key_id())
+    }
+
+    /// Sign for a writer. The default is the synchronous [`Self::sign`]; a signer whose key
+    /// lives behind a network call (a KMS) overrides this and leaves `sign` returning an error.
+    async fn sign_async(&self, payload: &[u8]) -> Result<Vec<u8>, ReedeError> {
+        self.sign(payload)
     }
 }
 
@@ -388,7 +407,7 @@ pub async fn emit_execution_receipt_timestamped(
             signer_key_id: signer_key_id(signer),
         };
         receipt.content_hash = recompute_content_hash_reede_v2(&receipt);
-        let sig_bytes = signer.sign(receipt.content_hash.as_bytes())?;
+        let sig_bytes = signer.sign_async(receipt.content_hash.as_bytes()).await?;
         receipt.signature = hex::encode(sig_bytes);
         if attempt == 0 {
             receipt.tsa_token = timestamper.stamp(&receipt.content_hash).await;
@@ -502,6 +521,13 @@ pub fn verify_receipt(
     r: &ExecutionReceipt,
     verifying_key: &VerifyingKey,
 ) -> Result<(), ReedeError> {
+    verify_receipt_with(r, &ReceiptKey::Ed25519(*verifying_key))
+}
+
+/// [`verify_receipt`] for either algorithm. The algorithm is the trusted key's, never the
+/// receipt's. An ES256 key additionally requires reede-v2 and a `signer_key_id` equal to the
+/// key's own `es256:` id, so a signature cannot be presented as the other algorithm's.
+pub fn verify_receipt_with(r: &ExecutionReceipt, key: &ReceiptKey) -> Result<(), ReedeError> {
     // Only known formats can be recomputed offline; anything else is
     // reported as unverifiable rather than silently "passing".
     let Some(recomputed) = recompute_content_hash(r) else {
@@ -523,25 +549,56 @@ pub fn verify_receipt(
         });
     }
 
-    // 2. Signature: ed25519 over the content_hash ASCII bytes (matches the runner).
-    let sig_raw = hex::decode(&r.signature).map_err(|e| ReedeError::ReceiptVerificationFailed {
-        reason: format!("signature is not valid hex: {e}"),
-    })?;
-    let sig_bytes: [u8; 64] =
-        sig_raw
-            .as_slice()
-            .try_into()
-            .map_err(|_| ReedeError::ReceiptVerificationFailed {
-                reason: format!("signature is {} bytes, expected 64", sig_raw.len()),
-            })?;
-    let sig = Signature::from_bytes(&sig_bytes);
-    verifying_key
-        .verify(r.content_hash.as_bytes(), &sig)
-        .map_err(|_| ReedeError::ReceiptVerificationFailed {
-            reason: "ed25519 signature does not verify against the provided key".to_string(),
-        })?;
+    // 2. Signature over the content_hash ASCII bytes (matches the runner).
+    verify_receipt_signature_with(r, key)
+}
 
-    Ok(())
+/// Step 2 of [`verify_receipt_with`] alone: the signature over `content_hash`, with the
+/// algorithm and key-id rules, without recomputing the hash.
+pub fn verify_receipt_signature_with(
+    r: &ExecutionReceipt,
+    key: &ReceiptKey,
+) -> Result<(), ReedeError> {
+    let fail = |reason: String| ReedeError::ReceiptVerificationFailed { reason };
+    let sig_raw =
+        hex::decode(&r.signature).map_err(|e| fail(format!("signature is not valid hex: {e}")))?;
+    match key {
+        ReceiptKey::Ed25519(verifying_key) => {
+            // An `es256:` id on a receipt checked with an Ed25519 key is a relabelled signature.
+            if r.signer_key_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(ES256_ID_PREFIX))
+            {
+                return Err(fail(
+                    "receipt names an ES256 key but an Ed25519 key was supplied".into(),
+                ));
+            }
+            let sig_bytes: [u8; 64] = sig_raw
+                .as_slice()
+                .try_into()
+                .map_err(|_| fail(format!("signature is {} bytes, expected 64", sig_raw.len())))?;
+            let sig = Signature::from_bytes(&sig_bytes);
+            verifying_key
+                .verify(r.content_hash.as_bytes(), &sig)
+                .map_err(|_| {
+                    fail("ed25519 signature does not verify against the provided key".into())
+                })
+        }
+        ReceiptKey::Es256(verifying_key) => {
+            if r.format.as_deref() != Some(REEDE_V2_FORMAT) {
+                return Err(fail(format!(
+                    "ES256 requires {REEDE_V2_FORMAT}, receipt is {:?}",
+                    r.format
+                )));
+            }
+            if r.signer_key_id.as_deref() != Some(key.key_id().as_str()) {
+                return Err(fail(
+                    "signer_key_id does not name the supplied ES256 key".into(),
+                ));
+            }
+            crate::es256::verify(verifying_key, r.content_hash.as_bytes(), &sig_raw).map_err(fail)
+        }
+    }
 }
 
 /// Timestamp qualification tier (H8). A receipt's evidentiary strength has two

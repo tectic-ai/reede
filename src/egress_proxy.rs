@@ -146,6 +146,47 @@ const SPECIAL_DENY_CIDRS: &[&str] = &[
     "ff00::/8",
 ];
 
+/// An allowlist whose entries can be replaced while its proxy runs. The warm pool starts a
+/// sandbox's proxy with an empty list (deny everything) and sets the tenant's list on claim, so
+/// claiming needs no proxy restart. An empty list still denies everything (AllowlistEgress fails
+/// closed).
+pub struct SwappableAllowlist {
+    inner: std::sync::RwLock<Arc<crate::egress::AllowlistEgress>>,
+    blocked: Vec<String>,
+}
+
+impl SwappableAllowlist {
+    pub fn new(allow: Vec<String>) -> Self {
+        let inner = crate::egress::AllowlistEgress::new(allow);
+        Self {
+            blocked: inner.blocked_domains().to_vec(),
+            inner: std::sync::RwLock::new(Arc::new(inner)),
+        }
+    }
+
+    /// Replace the entries; connections and DNS queries checked after this see the new list.
+    pub fn set(&self, allow: Vec<String>) {
+        let next = Arc::new(crate::egress::AllowlistEgress::new(allow));
+        *self.inner.write().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+
+    fn current(&self) -> Arc<crate::egress::AllowlistEgress> {
+        self.inner.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+impl EgressPolicy for SwappableAllowlist {
+    fn is_allowed(&self, destination: &str) -> bool {
+        self.current().is_allowed(destination)
+    }
+    fn blocked_domains(&self) -> &[String] {
+        &self.blocked
+    }
+    fn is_allowed_connect(&self, host: &str, port: u16) -> bool {
+        self.current().is_allowed_connect(host, port)
+    }
+}
+
 #[async_trait]
 pub trait HostResolver: Send + Sync {
     async fn resolve(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>>;
@@ -308,35 +349,59 @@ impl EgressProxy {
     ) -> std::io::Result<tokio::task::JoinHandle<()>> {
         let tcp = TcpListener::bind(SocketAddr::new(addr, port)).await?;
         let udp = UdpSocket::bind(SocketAddr::new(addr, DNS_PORT)).await?;
+        // Only peers inside the gateway's own subnet may use this proxy. On a weak-host model a
+        // sandbox on another bridge can route to this gateway and would otherwise egress under
+        // this sandbox's allowlist.
+        let peers = match addr {
+            IpAddr::V4(a) => IpCidr::parse(&format!("{a}/24")),
+            IpAddr::V6(a) => IpCidr::parse(&format!("{a}/64")),
+        }
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
 
-        Ok(Self::spawn_on_sockets(self, tcp, udp))
+        Ok(Self::spawn_on_sockets(self, tcp, udp, Some(peers)))
     }
 
     fn spawn_on_sockets(
         self: Arc<Self>,
         tcp: TcpListener,
         udp: UdpSocket,
+        peers: Option<IpCidr>,
     ) -> tokio::task::JoinHandle<()> {
         let connect_proxy = self.clone();
         let dns_proxy = self;
+        let dns_peers = peers.clone();
         tokio::spawn(async move {
             // Poll the owned loops directly so cancelling this task drops both
             // listeners. Each loop also owns its accepted connection tasks.
             tokio::select! {
-                _ = connect_proxy.serve_connect(tcp) => {}
-                _ = dns_proxy.serve_dns(udp) => {}
+                _ = connect_proxy.serve_connect_filtered(tcp, peers) => {}
+                _ = dns_proxy.serve_dns_filtered(udp, dns_peers) => {}
             }
         })
     }
 
     /// Accept loop for the HTTP `CONNECT` proxy.
     pub async fn serve_connect(self: Arc<Self>, listener: TcpListener) {
+        self.serve_connect_filtered(listener, None).await
+    }
+
+    /// Record and drop a peer outside the allowed subnet (`reason` is `foreign-peer`).
+    fn foreign_peer(&self, kind: EgressAttemptKind, peer: IpAddr) {
+        self.denied(kind, format!("foreign-peer {peer}"), "foreign-peer");
+    }
+
+    async fn serve_connect_filtered(self: Arc<Self>, listener: TcpListener, peers: Option<IpCidr>) {
         let mut connections = tokio::task::JoinSet::new();
         let capacity = Arc::new(tokio::sync::Semaphore::new(self.limits.max_connections));
         loop {
             tokio::select! {
                 accepted = listener.accept() => match accepted {
-                    Ok((stream, _peer)) => {
+                    Ok((stream, peer)) => {
+                        if peers.as_ref().is_some_and(|c| !c.contains(peer.ip())) {
+                            self.foreign_peer(EgressAttemptKind::Connect, peer.ip());
+                            drop(stream);
+                            continue;
+                        }
                         let Ok(permit) = capacity.clone().try_acquire_owned() else {
                             self.denied(EgressAttemptKind::Connect, "proxy".into(), "connection limit exceeded");
                             drop(stream);
@@ -362,6 +427,10 @@ impl EgressProxy {
 
     /// Accept loop for the filtering DNS resolver (UDP).
     pub async fn serve_dns(self: Arc<Self>, sock: UdpSocket) {
+        self.serve_dns_filtered(sock, None).await
+    }
+
+    async fn serve_dns_filtered(self: Arc<Self>, sock: UdpSocket, peers: Option<IpCidr>) {
         let mut buf = [0u8; 1500];
         loop {
             let (n, peer) = match sock.recv_from(&mut buf).await {
@@ -371,6 +440,10 @@ impl EgressProxy {
                     break;
                 }
             };
+            if peers.as_ref().is_some_and(|c| !c.contains(peer.ip())) {
+                self.foreign_peer(EgressAttemptKind::Dns, peer.ip());
+                continue;
+            }
             if let Some(reply) = self.answer_dns(&buf[..n]).await {
                 let _ = sock.send_to(&reply, peer).await;
             }
@@ -1254,7 +1327,7 @@ mod tests {
         let tcp_addr = tcp.local_addr().unwrap();
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let udp_addr = udp.local_addr().unwrap();
-        let handle = proxy.spawn_on_sockets(tcp, udp);
+        let handle = proxy.spawn_on_sockets(tcp, udp, None);
 
         let mut client = TcpStream::connect(tcp_addr).await.unwrap();
         client
@@ -1367,5 +1440,62 @@ mod tests {
         let events = hook.events();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].kind, EgressAttemptKind::RawSocket);
+    }
+    #[tokio::test]
+    async fn swappable_allowlist_denies_until_set_and_follows_each_set() {
+        // Both directions on a live proxy: empty denies (and flags), a set list admits its host
+        // and still denies others, and clearing it denies again.
+        let allow = Arc::new(SwappableAllowlist::new(Vec::new()));
+        let hook = RecordingHook::new();
+        let proxy = Arc::new(EgressProxy::new(
+            allow.clone(),
+            hook.clone(),
+            DEFAULT_DNS_UPSTREAM,
+        ));
+        assert!(!allow.is_allowed_connect("api.example.com", 443));
+        let reply = proxy.answer_dns(&dns_query("api.example.com")).await.unwrap();
+        assert_eq!(reply[3] & 0x0F, 5, "empty list refuses");
+        allow.set(vec!["api.example.com".into()]);
+        assert!(allow.is_allowed_connect("api.example.com", 443));
+        assert!(!allow.is_allowed_connect("evil.example.com", 443));
+        assert!(!allow.is_allowed_connect("api.example.com", 80));
+        let resp = send_connect(proxy.clone(), "evil.example.com:443").await;
+        assert!(resp.contains("403"), "{resp}");
+        allow.set(Vec::new());
+        assert!(!allow.is_allowed_connect("api.example.com", 443));
+        assert!(!allow.is_allowed("169.254.169.254"));
+        assert_eq!(hook.events().len(), 2, "both denials were flagged");
+    }
+
+    #[tokio::test]
+    async fn foreign_peers_are_dropped_and_in_subnet_peers_served() {
+        // Both directions: a peer outside the allowed subnet gets nothing and is flagged; a peer
+        // inside it reaches the handler (off-allowlist -> 403).
+        for (subnet, served) in [("10.9.9.0/24", false), ("127.0.0.0/24", true)] {
+            let policy = Arc::new(AllowlistEgress::new(vec!["api.example.eu".to_string()]));
+            let hook = RecordingHook::new();
+            let proxy = Arc::new(EgressProxy::new(policy, hook.clone(), DEFAULT_DNS_UPSTREAM));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let cidr = IpCidr::parse(subnet).unwrap();
+            let task = tokio::spawn(proxy.serve_connect_filtered(listener, Some(cidr)));
+            let mut client = TcpStream::connect(addr).await.unwrap();
+            let _ = client
+                .write_all(b"CONNECT evil.example.com:443 HTTP/1.1\r\n\r\n")
+                .await;
+            let mut resp = [0u8; 64];
+            let n = client.read(&mut resp).await.unwrap_or(0);
+            let text = String::from_utf8_lossy(&resp[..n]).to_string();
+            let events = hook.events();
+            assert_eq!(events.len(), 1, "{subnet}");
+            if served {
+                assert!(text.contains("403"), "{text}");
+                assert_eq!(events[0].reason, "destination not on egress allowlist");
+            } else {
+                assert!(text.is_empty(), "foreign peer must get no bytes: {text}");
+                assert_eq!(events[0].reason, "foreign-peer");
+            }
+            task.abort();
+        }
     }
 }

@@ -6,6 +6,7 @@
 //! the structural chain rules (`verify_chain`). reede-v1 does not sign them: its
 //! sequence_no and timestamp are unauthenticated metadata, and `sequence_authenticated`
 //! in the report says so.
+use crate::keys::{verify_receipt_in, KeySet, ReceiptKey};
 use crate::receipt::{verify_chain, verify_receipt, ExecutionReceipt, REEDE_V2_FORMAT};
 use crate::ReedeError;
 use ed25519_dalek::VerifyingKey;
@@ -30,8 +31,50 @@ pub struct VerificationReport {
     pub tenant_id: String,
     pub head: String,
     pub completeness: &'static str,
+    /// `absent`, `present_not_validated`, or (after [`apply_timestamp_validation`]) `validated`,
+    /// `partial` or `invalid`.
     pub timestamp: &'static str,
-    pub legally_qualified: Option<bool>,
+    /// Why the timestamp tier is `invalid` or `partial`; never affects `authentic`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp_detail: Option<String>,
+    /// `null`, or `asserted_by_caller` when `--tsa-qualified` was passed. Never proven here.
+    pub legally_qualified: Option<&'static str>,
+    /// Signature algorithms that verified, in order of first use. Only set by
+    /// [`verify_export_keys`]; absent from the single-key report.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signature_algs: Vec<&'static str>,
+}
+
+/// Tier 2 (fail-open): validate every receipt's `tsa_token` over its `content_hash` against the
+/// PEM CA bundle. Authenticity is untouched; a bad token only sets `timestamp` to `invalid`.
+#[cfg(feature = "rfc3161")]
+pub fn apply_timestamp_validation(
+    report: &mut VerificationReport,
+    chain: &[ExecutionReceipt],
+    ca_pem: &[u8],
+) {
+    let mut valid = 0;
+    for r in chain.iter().filter(|r| r.tsa_token.is_some()) {
+        let token = r.tsa_token.as_deref().unwrap_or_default();
+        let imprint = hex::decode(&r.content_hash).unwrap_or_default();
+        if let Err(e) = crate::timestamp::validate_token(token, &imprint, ca_pem) {
+            report.timestamp = "invalid";
+            report.timestamp_detail = Some(format!("receipt {}: {e}", r.sequence_no));
+            return;
+        }
+        valid += 1;
+    }
+    (report.timestamp, report.timestamp_detail) = match valid {
+        0 => ("absent", None),
+        n if n == chain.len() => ("validated", None),
+        n => (
+            "partial",
+            Some(format!(
+                "{n} of {} receipts carry a validated token",
+                chain.len()
+            )),
+        ),
+    };
 }
 
 fn refused(reason: &str) -> ReedeError {
@@ -44,6 +87,51 @@ pub fn verify_export(
     chain: &[ExecutionReceipt],
     key: &VerifyingKey,
     policy: &VerificationPolicy<'_>,
+) -> Result<VerificationReport, ReedeError> {
+    verify_export_with(chain, policy, &mut |r| {
+        verify_receipt(r, key).map(|()| "ed25519")
+    })
+}
+
+/// [`verify_export`] against one key of either algorithm.
+pub fn verify_export_with_key(
+    chain: &[ExecutionReceipt],
+    key: &ReceiptKey,
+    policy: &VerificationPolicy<'_>,
+) -> Result<VerificationReport, ReedeError> {
+    match key {
+        ReceiptKey::Ed25519(k) => verify_export(chain, k, policy),
+        ReceiptKey::Es256(_) => {
+            let mut set = KeySet::new();
+            set.push_key(key.clone());
+            verify_export_keys(chain, &set, policy)
+        }
+    }
+}
+
+/// [`verify_export`] against a set of trusted keys: each receipt is checked with the key its
+/// signed `signer_key_id` names, so a chain that rotated from Ed25519 to ES256 verifies as one.
+pub fn verify_export_keys(
+    chain: &[ExecutionReceipt],
+    keys: &KeySet,
+    policy: &VerificationPolicy<'_>,
+) -> Result<VerificationReport, ReedeError> {
+    let mut algs: Vec<&'static str> = Vec::new();
+    let mut report = verify_export_with(chain, policy, &mut |r| {
+        let alg = verify_receipt_in(r, keys)?;
+        if !algs.contains(&alg) {
+            algs.push(alg);
+        }
+        Ok(alg)
+    })?;
+    report.signature_algs = algs;
+    Ok(report)
+}
+
+fn verify_export_with(
+    chain: &[ExecutionReceipt],
+    policy: &VerificationPolicy<'_>,
+    verify_one: &mut dyn FnMut(&ExecutionReceipt) -> Result<&'static str, ReedeError>,
 ) -> Result<VerificationReport, ReedeError> {
     let first = chain
         .first()
@@ -66,7 +154,7 @@ pub fn verify_export(
         }
         // Reuse the canonical cryptographic implementation. No SDK-specific hash
         // or signature encoding is introduced here.
-        verify_receipt(receipt, key)?;
+        verify_one(receipt)?;
         if index > 0 && receipt.prev_hash.as_deref() != Some(&chain[index - 1].content_hash) {
             return Err(refused("missing or mismatched predecessor"));
         }
@@ -110,7 +198,9 @@ pub fn verify_export(
         } else {
             "absent"
         },
+        timestamp_detail: None,
         legally_qualified: None,
+        signature_algs: Vec::new(),
     })
 }
 

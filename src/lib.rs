@@ -7,12 +7,16 @@ pub mod attention_budget;
 pub mod attribution;
 pub mod bands;
 pub mod capability_fingerprint;
+pub mod check;
 pub mod cli;
+#[cfg(feature = "cli")]
+pub mod sandbox_cli;
 pub mod consumer;
 pub mod correction;
 pub mod egress;
 pub mod egress_proxy;
 pub mod error;
+pub mod es256;
 pub mod fork;
 pub mod inquiry;
 #[deprecated(note = "renamed to `inquiry`")]
@@ -22,9 +26,12 @@ pub mod golden;
 pub mod govern;
 pub mod honesty;
 pub mod hygiene;
+#[cfg(all(feature = "host", unix))]
+pub mod host;
 #[cfg(feature = "ingest")]
 pub mod ingest;
 pub mod isolation;
+pub mod keys;
 pub mod lease;
 pub mod ledger;
 pub mod lesson_application;
@@ -46,6 +53,8 @@ pub mod subject;
 pub mod surface;
 pub mod task;
 pub mod telemetry_probe;
+#[cfg(feature = "rfc3161")]
+pub mod timestamp;
 pub mod token_budget;
 pub mod verification;
 
@@ -75,6 +84,7 @@ pub use egress::{
 };
 pub use egress_proxy::{EgressProxy, DEFAULT_DNS_UPSTREAM, DEFAULT_PROXY_PORT};
 pub use error::ReedeError;
+pub use es256::InMemoryEs256Signer;
 pub use fork::{Destination, MemoryRefusal, Routing, SignalFork};
 pub use gateway::{
     Gateway, ModelMessage, ModelRequest, ModelResponse, TaskContext, ToolCall, ToolResponse,
@@ -109,6 +119,7 @@ pub use isolation::{
     create_isolation_backend, GvisorBackend, IsolationBackend, PassthroughBackend, SandboxCommand,
     SandboxId,
 };
+pub use keys::{KeyDocument, KeySet, KeyStatus, ReceiptKey};
 pub use lease::{CredentialLease, InMemoryLeaseManager, LeaseId, LeaseManager};
 pub use ledger::{InMemoryLedger, Ledger, ReservationId};
 pub use memory::{
@@ -124,6 +135,7 @@ pub use promotion::{
 pub use rating::{
     RatingProducer, RatingSubmission, RatingVote, RATING_SOURCE, RATING_SOURCE_VERSION,
 };
+pub use receipt::verify_receipt_with;
 pub use receipt::{
     emit_execution_receipt, emit_execution_receipt_timestamped, encode_fields_injective,
     recompute_content_hash, recompute_content_hash_reede_v1, recompute_content_hash_reede_v2,

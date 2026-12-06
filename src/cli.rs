@@ -64,7 +64,7 @@ Usage:
                                               verify hashes, supplied signatures and timestamps offline
   reede anchor verify --proof <proof.json> [--cafile <ca.pem>]
                                               verify a hosted BYOA proof: chain slice, Merkle inclusion, RFC 3161 anchor
-  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--allow-remote]
+  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--policy <toml>] [--allow-remote]
                                               seal OTLP spans into receipts (reported tier; needs --features ingest)
   reede ingest runs --out <dir> [--trace <id>]
                                               print the spans as one run tree per trace, JSON (needs --features ingest)
@@ -75,12 +75,17 @@ Usage:
   reede tasks <id>                              one run, as JSON (needs --features cli)
   reede kill <id> [--wait]                      request a run's cancel; --wait polls until it ends (needs --features cli)
   reede lease <id>                              list a run's credential leases (needs --features cli)
+  reede run <image> -- <cmd...>                 managed BYOA one-shot run (needs --features cli)
+  reede sandbox create|exec|status|cp|ls|show|pause|resume|stop|start|rm|fork|denials
+                                              managed BYOA sandboxes (needs --features cli; `reede sandbox --help`)
+  reede deploy <dir> --image I --cmd CMD         upload a directory to a sandbox and start it (needs --features cli)
   reede policy                                  not implemented: no per-run policy is stored (F4c, F7a)
   reede logs                                    not implemented: there is no log store
 
 The lifecycle verbs read REEDE_API_URL (or --api-url <url>) and REEDE_TOKEN (or --token <t>), a
 tectic-core tenant credential sent as a bearer header. Prefer the variable: a flag's value is
 visible to other users of this machine in the process list.
+The managed-BYOA verbs read TECTIC_API_KEY (required) and TECTIC_API_URL (default https://api.tectic.ai).
 Exit codes: 0 ok; 1 refused (404, 409, 501) or --wait timed out; 2 configuration, usage, 401
 or 403; 3 server error (5xx) or unreachable.";
 

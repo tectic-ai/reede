@@ -248,6 +248,10 @@ class OfflineVerificationTests(unittest.TestCase):
             write(r2)
             report = verify_file(chain, pub2, verifier=verifier, expected_head=r2["content_hash"], expected_count=1)
             self.assertEqual(report["completeness"], "supplied_segment_only")
+            # Backward compatibility: a single key as a plain string behaves exactly as before,
+            # including a report without the key-set-only `signature_algs` field.
+            self.assertNotIn("signature_algs", report)
+            self.assertEqual(report["receipt_count"], 1)
             with self.assertRaises(ReedeError):
                 verify_file(chain, pub2, verifier=verifier, expected_head=r2["content_hash"], expected_count=1, require_genesis=True)
             # Every signed v2 field is tamper-evident, including the outer sequence_no and timestamp.
@@ -270,6 +274,35 @@ class OfflineVerificationTests(unittest.TestCase):
             write({**r1, "credits_spent": r1["credits_spent"] + 1})
             with self.assertRaises(ReedeError):
                 verify_file(chain, v1["pubkey_hex"], verifier=verifier)
+
+            # ES256 (a key held in a KMS): same rules, key given as es256:<hex SEC1 point>.
+            es = json.loads((fixtures / "reede-v2-es256-vector.json").read_text())
+            re_, pube = es["receipt"], es["pubkey_hex"]
+            write(re_)
+            report = verify_file(chain, pube, verifier=verifier, expected_head=re_["content_hash"], expected_count=1)
+            self.assertEqual(report["completeness"], "supplied_segment_only")
+            self.assertEqual(report["signature_algs"], ["es256"])
+            write({**re_, "credits_spent": re_["credits_spent"] + 1})
+            with self.assertRaises(ReedeError):
+                verify_file(chain, pube, verifier=verifier)
+            # An Ed25519 key never verifies an ES256 receipt; the negative vectors are all refused.
+            write(re_)
+            with self.assertRaises(ReedeError):
+                verify_file(chain, es["ed25519_pubkey_hex"], verifier=verifier)
+            for case in json.loads((fixtures / "reede-v2-es256-negative-vectors.json").read_text())["cases"]:
+                write(case["receipt"])
+                with self.assertRaises(ReedeError, msg=case["name"]):
+                    verify_file(chain, case["pubkey_hex"], verifier=verifier)
+
+            # A chain that rotated from Ed25519 to ES256 verifies with both keys, and only both.
+            mixed = json.loads((fixtures / "reede-v2-mixed-chain-vector.json").read_text())
+            chain.write_text(json.dumps(mixed["chain"]))
+            keys = [mixed["ed25519_pubkey_hex"], mixed["pubkey_hex"]]
+            report = verify_file(chain, keys, verifier=verifier, expected_head=mixed["expected_head"], expected_count=4, require_genesis=True)
+            self.assertEqual(report["signature_algs"], ["ed25519", "es256"])
+            for only in keys:
+                with self.assertRaises(ReedeError):
+                    verify_file(chain, only, verifier=verifier)
 
 
 if __name__ == "__main__":

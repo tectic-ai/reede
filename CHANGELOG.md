@@ -2,6 +2,34 @@
 
 All notable changes to the `reede` crate.
 
+## 0.9.0 - unreleased
+
+### Added
+
+- **Batch-anchored proofs.** A hosted anchoring cycle now takes one RFC 3161 token for all chains:
+  each anchor carries a `BatchInclusion` path into the cycle's Merkle batch, and proofs that use it
+  are tagged `reede-byoa-proof-v2`. `reede anchor verify` checks the inclusion path before the
+  token. v1 proofs and pre-batch anchors verify unchanged. 0.8.0 cannot check v2 proofs.
+- **RFC 3161 token validation in the strict verifier** (feature `rfc3161`, pure Rust): the token's
+  signature, its certificate chain against a given TSA CA, and the imprint against the anchored
+  digest. Release binaries now build with it.
+- **Framework span mapping.** LangGraph, Deep Agents and Mastra spans (LangSmith OTel mode and
+  `@mastra/otel-exporter`) map onto runs, steps and model calls on ingest.
+- **Pre-call checks.** `reede serve --policy <toml>` answers `POST /api/v1/reede/check` against the
+  leash, so an agent can ask before a tool or model call; without a policy every check is denied.
+- **Managed sandboxes** (feature `host`): `reede-host` runs agents in gVisor sandboxes, short-lived
+  (`run`) and long-running (pause/resume, stop/start, disk and memory fork, egress allowlist,
+  credential swap so the guest never holds its API key), with `reede-exec-agent` inside each
+  sandbox. The client side is `reede run`, `reede sandbox` and `reede deploy` (feature `cli`).
+- **ES256 receipt signatures** (ECDSA P-256, for keys that live in a KMS). reede-v2 is unchanged;
+  an ES256 `signer_key_id` is `es256:` plus 16 hex, and the signature is 64-byte low-S `r||s`.
+  `ReceiptKey`, `verify_receipt_with`, `KeySet`, `verify_export_keys`, `KeyDocument` (published
+  keys and a signed change log), `InMemoryEs256Signer`, and provided `ReceiptSigner` methods
+  `receipt_key`, `key_id` and `sign_async`. The algorithm always comes from the trusted key.
+  `verify` takes repeatable `--pubkey` (`es256:<hex>` for ES256), `--keys` and `--keys-root`, so a
+  chain that rotated from Ed25519 to ES256 verifies; `reede serve --sig es256`. Ed25519 stays the
+  default and its output is unchanged. See `docs/design/es256-signatures.md`.
+
 ## 0.8.0 - 2026-11-21
 
 First public release candidate. The API changes without notice before 1.0.

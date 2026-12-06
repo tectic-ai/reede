@@ -155,7 +155,9 @@ export class AgentHostClient extends ReedeClient {
 }
 
 export async function verifyFile(chain, publicKey, { verifier = "verify", expectedHead, expectedCount, expectedTenant, requireGenesis = false } = {}) {
-  const args = ["--chain", chain, "--pubkey", publicKey, "--json"];
+  // One key, or a list for a chain that rotated between keys (Ed25519 hex or `es256:<hex>`).
+  const keys = Array.isArray(publicKey) ? publicKey : [publicKey];
+  const args = ["--chain", chain, ...keys.flatMap(key => ["--pubkey", key]), "--json"];
   for (const [flag, value] of [["--expected-head", expectedHead], ["--expected-count", expectedCount], ["--expected-tenant", expectedTenant]]) {
     if (value !== undefined) args.push(flag, String(value));
   }

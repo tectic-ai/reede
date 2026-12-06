@@ -1,4 +1,5 @@
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use reede::keys::{KeyDocument, KeySet, ReceiptKey};
 use reede::receipt::{
     recompute_content_hash, verify_chain, verify_chain_from_genesis, ExecutionReceipt,
     REEDE_V1_FORMAT,
@@ -13,14 +14,21 @@ pub use anchor_cli::run as run_anchor;
 const VERIFY_HELP: &str = "\
 Offline receipt chain verification
 Usage:
-  verify --chain <receipts.json> [--pubkey <hex>] [--cafile <ca.pem>] [--segment]
-         [--strict | --json] [--expected-head <hash>] [--expected-tenant <id>]
+  verify --chain <receipts.json> [--pubkey <key>]... [--keys <reede-keys.json> [--keys-root <hex>]]
+         [--cafile <ca.pem>] [--segment] [--strict | --json] [--expected-head <hash>] [--expected-tenant <id>]
          [--expected-count <n>] [--require-genesis]
 
 Options:
   --chain <file>           Receipt chain JSON file
-  --pubkey <hex>           Ed25519 public key (required for strict verification)
+  --pubkey <key>           Public key (required for strict verification unless --keys): 32-byte hex
+                           is Ed25519, `es256:<hex SEC1 point>` is ES256. Repeat it for a chain that
+                           rotated between keys; each receipt uses the key its signer_key_id names.
+  --keys <file>            Published key document (reede-keys.json); adds its keys to the trusted set
+  --keys-root <hex>        Ed25519 root key; verifies the document's signed key-change log
   --cafile <file>          CA certificate for timestamp token inspection
+  --tsa-ca <pem>           Strict: validate RFC 3161 tokens against this CA bundle (needs the
+                           rfc3161 build feature); an invalid token exits 2, authenticity unchanged
+  --tsa-qualified          Strict: report legally_qualified as asserted_by_caller (not proven)
   --segment                Accept a chain that does not start at seq 1 (reported as a segment)
   --strict                 Require authenticated strict verification
   --json                   Strict verification with JSON report output
@@ -53,13 +61,17 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
     if args.len() < 3 {
-        eprintln!("Usage: verify --chain <receipts.json> [--pubkey <hex>] [--cafile <ca.pem>] [--segment] [--strict | --json] [--expected-head <hash>] [--expected-tenant <id>] [--expected-count <n>] [--require-genesis]");
+        eprintln!("Usage: verify --chain <receipts.json> [--pubkey <key>]... [--keys <file> [--keys-root <hex>]] [--cafile <ca.pem>] [--segment] [--strict | --json] [--expected-head <hash>] [--expected-tenant <id>] [--expected-count <n>] [--require-genesis]");
         return 1;
     }
 
     let mut chain_path = None;
-    let mut pubkey_hex = None;
+    let mut pubkeys: Vec<&String> = Vec::new();
+    let mut keys_path = None;
+    let mut keys_root = None;
     let mut cafile_path = None;
+    let mut tsa_ca = None;
+    let mut tsa_qualified = false;
     let mut strict = false;
     let mut json = false;
     let mut expected_head = None;
@@ -76,13 +88,30 @@ pub fn run(args: &[String]) -> i32 {
                 i += 1;
             }
             "--pubkey" if i + 1 < args.len() => {
-                pubkey_hex = Some(&args[i + 1]);
+                pubkeys.push(&args[i + 1]);
+                i += 1;
+            }
+            "--keys" if i + 1 < args.len() => {
+                keys_path = Some(&args[i + 1]);
+                i += 1;
+            }
+            "--keys-root" if i + 1 < args.len() => {
+                keys_root = Some(&args[i + 1]);
                 i += 1;
             }
             "--segment" => allow_segment = true,
             "--cafile" if i + 1 < args.len() => {
                 cafile_path = Some(&args[i + 1]);
                 i += 1;
+            }
+            "--tsa-ca" if i + 1 < args.len() => {
+                tsa_ca = Some(&args[i + 1]);
+                strict = true;
+                i += 1;
+            }
+            "--tsa-qualified" => {
+                tsa_qualified = true;
+                strict = true;
             }
             "--strict" => strict = true,
             "--json" => {
@@ -122,6 +151,14 @@ pub fn run(args: &[String]) -> i32 {
         i += 1;
     }
 
+    let (pubkey_hex, keyset) = match resolve_keys(&pubkeys, keys_path, keys_root) {
+        Ok(resolved) => resolved,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+
     let path = match chain_path {
         Some(p) => p,
         None => {
@@ -149,22 +186,45 @@ pub fn run(args: &[String]) -> i32 {
     if strict {
         let result = (|| -> Result<_, String> {
             if cafile_path.is_some() {
-                return Err("strict JSON verification does not validate timestamp tokens; use the inspection report separately".into());
+                return Err(
+                    "--cafile is for the inspection report; strict verification takes --tsa-ca"
+                        .into(),
+                );
             }
-            let raw_key = pubkey_hex.ok_or("strict verification requires --pubkey")?;
-            let bytes = hex::decode(raw_key).map_err(|_| "invalid public key hex")?;
-            let key = VerifyingKey::try_from(bytes.as_slice()).map_err(|_| "invalid public key")?;
-            reede::verification::verify_export(
-                &chain,
-                &key,
-                &reede::verification::VerificationPolicy {
-                    expected_tenant,
-                    expected_head,
-                    expected_count,
-                    require_genesis,
-                },
-            )
-            .map_err(|error| error.to_string())
+            let policy = reede::verification::VerificationPolicy {
+                expected_tenant,
+                expected_head,
+                expected_count,
+                require_genesis,
+            };
+            // A key set (several keys, ES256, or a key document) or the single bare-hex Ed25519 key.
+            #[allow(unused_mut)]
+            let mut report = if let Some(set) = &keyset {
+                reede::verification::verify_export_keys(&chain, set, &policy)
+            } else {
+                let raw_key = pubkey_hex
+                    .as_deref()
+                    .ok_or("strict verification requires --pubkey")?;
+                let bytes = hex::decode(raw_key).map_err(|_| "invalid public key hex")?;
+                let key =
+                    VerifyingKey::try_from(bytes.as_slice()).map_err(|_| "invalid public key")?;
+                reede::verification::verify_export(&chain, &key, &policy)
+            }
+            .map_err(|error| error.to_string())?;
+            if let Some(path) = tsa_ca {
+                let pem = fs::read(path).map_err(|e| format!("cannot read --tsa-ca: {e}"))?;
+                #[cfg(feature = "rfc3161")]
+                reede::verification::apply_timestamp_validation(&mut report, &chain, &pem);
+                #[cfg(not(feature = "rfc3161"))]
+                return Err(format!(
+                    "--tsa-ca needs a build with the rfc3161 feature ({} bytes ignored)",
+                    pem.len()
+                ));
+            }
+            if tsa_qualified {
+                report.legally_qualified = Some("asserted_by_caller");
+            }
+            Ok(report)
         })();
         return match result {
             Ok(report) => {
@@ -178,8 +238,16 @@ pub fn run(args: &[String]) -> i32 {
                         "VERIFIED: {} signed receipts; completeness: {}; timestamp: {}",
                         report.receipt_count, report.completeness, report.timestamp
                     );
+                    if let Some(d) = &report.timestamp_detail {
+                        println!("TIMESTAMP DETAIL: {d}");
+                    }
                 }
-                0
+                // Authenticity held (0 would hide it); a bad token is visible to scripts as 2.
+                if report.timestamp == "invalid" {
+                    2
+                } else {
+                    0
+                }
             }
             Err(error) => {
                 if json {
@@ -200,9 +268,14 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
 
-    match verify_chain_report(
+    let trust = match (&keyset, &pubkey_hex) {
+        (Some(set), _) => Trust::Set(set),
+        (None, Some(hex)) => Trust::Hex(hex),
+        (None, None) => Trust::None,
+    };
+    match verify_chain_report_with(
         &chain,
-        pubkey_hex.map(|s| s.as_str()),
+        trust,
         cafile_path.map(|s| s.as_str()),
         allow_segment,
     ) {
@@ -232,6 +305,82 @@ fn verify_chain_report(
     cafile_path: Option<&str>,
     allow_segment: bool,
 ) -> Result<String, String> {
+    match pubkey_hex {
+        // An ES256 key goes through the key-set path; bare hex keeps the Ed25519 path unchanged.
+        Some(arg) if arg.trim().starts_with(reede::keys::ES256_ID_PREFIX) => {
+            let mut set = KeySet::new();
+            set.push_key(ReceiptKey::parse(arg).map_err(|e| format!("Invalid public key: {e}"))?);
+            verify_chain_report_with(chain, Trust::Set(&set), cafile_path, allow_segment)
+        }
+        other => verify_chain_report_with(
+            chain,
+            other.map_or(Trust::None, Trust::Hex),
+            cafile_path,
+            allow_segment,
+        ),
+    }
+}
+
+/// The keys the plain report checks signatures with.
+enum Trust<'a> {
+    None,
+    /// One bare-hex Ed25519 key: the original behaviour and wording, unchanged.
+    Hex(&'a str),
+    /// Pinned keys and/or a key document, each receipt using the key its signer_key_id names.
+    Set(&'a KeySet),
+}
+
+/// Resolve `--pubkey`/`--keys`/`--keys-root` into either the single bare-hex Ed25519 key (the
+/// original path, kept byte-identical) or a [`KeySet`].
+fn resolve_keys(
+    pubkeys: &[&String],
+    keys_path: Option<&String>,
+    keys_root: Option<&String>,
+) -> Result<(Option<String>, Option<KeySet>), String> {
+    if keys_root.is_some() && keys_path.is_none() {
+        return Err("--keys-root needs --keys".into());
+    }
+    if keys_path.is_none() && pubkeys.len() <= 1 {
+        if let Some(one) = pubkeys.first() {
+            if !one.trim().starts_with(reede::keys::ES256_ID_PREFIX) {
+                return Ok((Some((*one).clone()), None));
+            }
+        } else {
+            return Ok((None, None));
+        }
+    }
+    let mut set = KeySet::new();
+    for arg in pubkeys {
+        set.push_key(ReceiptKey::parse(arg).map_err(|e| format!("--pubkey: {e}"))?);
+    }
+    if let Some(path) = keys_path {
+        let text = fs::read_to_string(path).map_err(|e| format!("reading '{path}': {e}"))?;
+        let doc = KeyDocument::parse(&text)?;
+        if let Some(root) = keys_root {
+            match ReceiptKey::parse(root)? {
+                ReceiptKey::Ed25519(root) => doc.verify_log(&root)?,
+                _ => return Err("--keys-root must be an Ed25519 key".into()),
+            }
+        }
+        for entry in doc.key_set()?.entries() {
+            set.push(entry.clone());
+        }
+    }
+    Ok((None, Some(set)))
+}
+
+fn verify_chain_report_with(
+    chain: &[ExecutionReceipt],
+    trust: Trust<'_>,
+    cafile_path: Option<&str>,
+    allow_segment: bool,
+) -> Result<String, String> {
+    let pubkey_hex = match &trust {
+        Trust::Hex(h) => Some(*h),
+        _ => None,
+    };
+    let keys_checked = !matches!(trust, Trust::None);
+    let mut algs: Vec<&'static str> = Vec::new();
     // 1. Verify tenant, sequence contiguity, uniqueness and hash linkage. Without
     // --segment the file must also start at seq 1, so a cut at the start fails.
     let structural = if allow_segment {
@@ -243,13 +392,40 @@ fn verify_chain_report(
         return Err(format!("FAIL: Receipt chain verification failed: {e}"));
     }
 
-    // 2. Verify Ed25519 signatures if pubkey provided
+    // 2. Verify signatures if a key was provided
+    if let Trust::Set(set) = &trust {
+        for r in chain {
+            match set.verify_signature(r) {
+                Ok(alg) => {
+                    if !algs.contains(&alg) {
+                        algs.push(alg);
+                    }
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "FAIL: Signature verification failed for seq {}: {e}",
+                        r.sequence_no
+                    ))
+                }
+            }
+        }
+    }
     if let Some(pk_hex) = pubkey_hex {
         let pk_bytes = hex::decode(pk_hex).map_err(|e| format!("Error parsing pubkey hex: {e}"))?;
         let verifying_key = VerifyingKey::try_from(pk_bytes.as_slice())
             .map_err(|e| format!("Invalid Ed25519 public key: {e}"))?;
 
         for r in chain {
+            // A signature relabelled as ES256 must not pass under an Ed25519 key.
+            if r.signer_key_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(reede::keys::ES256_ID_PREFIX))
+            {
+                return Err(format!(
+                    "FAIL: Signature verification failed for seq {}: receipt names an ES256 key but an Ed25519 key was supplied",
+                    r.sequence_no
+                ));
+            }
             let sig_bytes = hex::decode(&r.signature)
                 .map_err(|_| format!("FAIL: Invalid signature hex for seq {}", r.sequence_no))?;
             let sig_array: [u8; 64] = sig_bytes
@@ -357,7 +533,13 @@ fn verify_chain_report(
             head.sequence_no
         )),
     }
-    if pubkey_hex.is_some() {
+    if !algs.is_empty() {
+        out.push_str(&format!(
+            "SIGNATURES: VERIFIED ({}, {} links)\n",
+            algs.join("+"),
+            total
+        ));
+    } else if pubkey_hex.is_some() {
         out.push_str(&format!(
             "SIGNATURES: VERIFIED (ed25519, {} links)\n",
             total
@@ -428,11 +610,10 @@ fn verify_chain_report(
         ));
     }
     let caveats = caveats.iter().map(|c| format!("; {c}")).collect::<String>();
-    let authenticity_established =
-        pubkey_hex.is_some() && hash_verified_count == total && total > 0;
+    let authenticity_established = keys_checked && hash_verified_count == total && total > 0;
     if !authenticity_established {
         let mut gaps: Vec<String> = Vec::new();
-        if pubkey_hex.is_none() {
+        if !keys_checked {
             gaps.push("signatures not checked (no --pubkey)".to_string());
         }
         if hash_verified_count != total {

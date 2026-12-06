@@ -17,12 +17,17 @@ pub mod otlp;
 pub mod runs;
 mod seal;
 
-pub use http::Server;
+pub use http::{CheckState, Server, CHECK_PATH};
 pub use seal::{decode_protobuf, seal_batch, seal_span, subject_id as reported_subject_id};
 
-use crate::receipt::{ExecutionReceipt, InMemoryReceiptSigner, InMemoryReceiptStore, ReceiptStore};
-use crate::verification::{verify_export, VerificationPolicy};
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use crate::es256::InMemoryEs256Signer;
+use crate::keys::ReceiptKey;
+use crate::receipt::{
+    emit_execution_receipt, ExecutionReceipt, InMemoryReceiptSigner, InMemoryReceiptStore,
+    ReceiptSigner, ReceiptStore,
+};
+use crate::verification::{verify_export_with_key, VerificationPolicy};
+use ed25519_dalek::SigningKey;
 use otlp::SealedSpan;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -137,11 +142,10 @@ fn read_chain(dir: &Path) -> Result<Vec<ExecutionReceipt>, String> {
     serde_json::from_str(&text).map_err(|e| format!("chain.json is not a receipt array: {e}"))
 }
 
-fn read_pubkey(dir: &Path) -> Result<VerifyingKey, String> {
+fn read_pubkey(dir: &Path) -> Result<ReceiptKey, String> {
     let text =
         fs::read_to_string(dir.join("pubkey.hex")).map_err(|e| format!("pubkey.hex: {e}"))?;
-    let bytes = hex::decode(text.trim()).map_err(|e| format!("pubkey.hex: {e}"))?;
-    VerifyingKey::try_from(bytes.as_slice()).map_err(|e| format!("pubkey.hex: {e}"))
+    ReceiptKey::parse(text.trim()).map_err(|e| format!("pubkey.hex: {e}"))
 }
 
 /// The open output directory: signer, and the chain so far. Appends go through `seal`, which
@@ -149,29 +153,61 @@ fn read_pubkey(dir: &Path) -> Result<VerifyingKey, String> {
 pub struct Ingest {
     dir: PathBuf,
     tenant: String,
-    signer: InMemoryReceiptSigner,
+    signer: Box<dyn ReceiptSigner>,
+    key: ReceiptKey,
     store: InMemoryReceiptStore,
+}
+
+/// Which signature algorithm a new `reede serve` directory signs with. An existing directory
+/// keeps the algorithm of its `signing.key`/`pubkey.hex`; asking for the other one is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SigAlg {
+    #[default]
+    Ed25519,
+    Es256,
 }
 
 impl Ingest {
     /// Open (creating on first run) `dir`. An existing chain must verify, else this refuses.
     pub async fn open(dir: &Path, tenant: &str) -> Result<Ingest, String> {
+        Self::open_with(dir, tenant, SigAlg::Ed25519).await
+    }
+
+    /// [`Ingest::open`] choosing the signature algorithm of a new directory.
+    pub async fn open_with(dir: &Path, tenant: &str, alg: SigAlg) -> Result<Ingest, String> {
         create_private_dir(&dir.join("spans"))?;
         let key_path = dir.join("signing.key");
-        let signer = if key_path.exists() {
+        let seed: [u8; 32] = if key_path.exists() {
             let text = fs::read_to_string(&key_path).map_err(|e| format!("signing.key: {e}"))?;
-            let seed: [u8; 32] = hex::decode(text.trim())
+            hex::decode(text.trim())
                 .ok()
                 .and_then(|b| b.try_into().ok())
-                .ok_or("signing.key is not a 32-byte hex seed")?;
-            InMemoryReceiptSigner::new(SigningKey::from_bytes(&seed))
+                .ok_or("signing.key is not a 32-byte hex seed")?
         } else {
             let mut seed = [0u8; 32];
-            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut seed);
+            // A P-256 scalar must be below the group order: redraw on the (negligible) miss.
+            loop {
+                rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut seed);
+                if alg == SigAlg::Ed25519 || InMemoryEs256Signer::from_seed(&seed).is_ok() {
+                    break;
+                }
+            }
             write_key(&key_path, &hex::encode(seed))?;
-            InMemoryReceiptSigner::new(SigningKey::from_bytes(&seed))
+            seed
         };
-        let pubkey_hex = hex::encode(signer.verifying_key().to_bytes());
+        let (signer, key): (Box<dyn ReceiptSigner>, ReceiptKey) = match alg {
+            SigAlg::Ed25519 => {
+                let s = InMemoryReceiptSigner::new(SigningKey::from_bytes(&seed));
+                let key = ReceiptKey::Ed25519(s.verifying_key());
+                (Box::new(s), key)
+            }
+            SigAlg::Es256 => {
+                let s = InMemoryEs256Signer::from_seed(&seed)?;
+                let key = s.public_key();
+                (Box::new(s), key)
+            }
+        };
+        let pubkey_hex = key.to_arg();
         let pubkey_path = dir.join("pubkey.hex");
         match fs::read_to_string(&pubkey_path) {
             Ok(old) if old.trim() != pubkey_hex => {
@@ -190,7 +226,7 @@ impl Ingest {
                     require_genesis: true,
                     ..Default::default()
                 };
-                verify_export(&chain, &signer.verifying_key(), &policy).map_err(|e| {
+                verify_export_with_key(&chain, &key, &policy).map_err(|e| {
                     format!("existing chain failed verification, refusing to append: {e}")
                 })?;
                 for r in chain {
@@ -217,12 +253,14 @@ impl Ingest {
             dir: dir.to_path_buf(),
             tenant: tenant.to_string(),
             signer,
+            key,
             store,
         })
     }
 
+    /// The public key as `--pubkey` takes it: bare hex for Ed25519, `es256:<hex>` for ES256.
     pub fn pubkey_hex(&self) -> String {
-        hex::encode(self.signer.verifying_key().to_bytes())
+        self.key.to_arg()
     }
 
     /// Seal each span into one receipt; returns the sequence range. chain.json is rewritten
@@ -240,18 +278,51 @@ impl Ingest {
             }
         }
         if range.is_some() {
-            let chain = self
-                .store
-                .chain(&self.tenant)
-                .await
-                .map_err(|e| e.to_string())?;
-            let json = serde_json::to_vec_pretty(&chain).map_err(|e| e.to_string())?;
-            write_atomic(&self.dir.join("chain.json"), &json)?;
+            self.write_chain().await?;
         }
         match failure {
             Some(e) => Err(e),
             None => Ok(range),
         }
+    }
+
+    async fn write_chain(&self) -> Result<(), String> {
+        let chain = self
+            .store
+            .chain(&self.tenant)
+            .await
+            .map_err(|e| e.to_string())?;
+        let json = serde_json::to_vec_pretty(&chain).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join("chain.json"), &json)
+    }
+
+    /// Seal one pre-call check decision (see [`crate::check`]) into the same chain: the record is
+    /// stored as `spans/<seq>.json` like a span, so `ingest check` recomputes its summary too.
+    /// Returns the sequence number.
+    pub async fn seal_check(&self, id: Uuid, record: &Value) -> Result<u64, String> {
+        let seq = self
+            .store
+            .latest_sequence(&self.tenant)
+            .await
+            .map_err(|e| e.to_string())?
+            + 1;
+        let pretty = serde_json::to_vec_pretty(record).map_err(|e| e.to_string())?;
+        write_atomic(&self.dir.join("spans").join(format!("{seq}.json")), &pretty)?;
+        emit_execution_receipt(
+            self.signer.as_ref(),
+            &self.store,
+            id,
+            &self.tenant,
+            span_summary(record),
+            0,
+            0,
+            0,
+            Some(crate::check::subject_id(&self.tenant, &id.to_string())),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.write_chain().await?;
+        Ok(seq)
     }
 
     async fn seal_one(&self, sealed: &SealedSpan) -> Result<u64, String> {
@@ -265,7 +336,14 @@ impl Ingest {
         let value = serde_json::to_value(sealed).map_err(|e| e.to_string())?;
         let pretty = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
         write_atomic(&self.dir.join("spans").join(format!("{seq}.json")), &pretty)?;
-        seal_span(&self.signer, &self.store, &self.tenant, span, &value).await
+        seal_span(
+            self.signer.as_ref(),
+            &self.store,
+            &self.tenant,
+            span,
+            &value,
+        )
+        .await
     }
 }
 
@@ -284,13 +362,12 @@ fn write_key(path: &Path, seed_hex: &str) -> Result<(), String> {
 pub fn check(dir: &Path, pubkey_hex: Option<&str>) -> Result<usize, String> {
     let chain = read_chain(dir)?;
     let key = match pubkey_hex {
-        Some(h) => hex::decode(h.trim())
-            .ok()
-            .and_then(|b| VerifyingKey::try_from(b.as_slice()).ok())
-            .ok_or("--pubkey is not a valid Ed25519 public key in hex")?,
+        Some(h) => ReceiptKey::parse(h).map_err(|e| {
+            format!("--pubkey is not a valid public key (Ed25519 hex or es256:<hex>): {e}")
+        })?,
         None => read_pubkey(dir)?,
     };
-    verify_export(
+    verify_export_with_key(
         &chain,
         &key,
         &VerificationPolicy {
@@ -309,6 +386,22 @@ pub fn check(dir: &Path, pubkey_hex: Option<&str>) -> Result<usize, String> {
             return Err(format!(
                 "seq {seq}: span file does not match the receipt summary"
             ));
+        }
+        if let Some(rest) = r
+            .subject_id
+            .as_deref()
+            .and_then(|s| s.strip_prefix("check:"))
+        {
+            // A pre-call check decision: its record carries the id its subject and task name.
+            let id = value["id"].as_str().unwrap_or("");
+            if rest != format!("{}/{id}", r.tenant_id)
+                || Uuid::parse_str(id).ok() != Some(r.task_id)
+            {
+                return Err(format!(
+                    "seq {seq}: check record does not match its receipt"
+                ));
+            }
+            continue;
         }
         let id = |k: &str| value["span"][k].as_str().unwrap_or("").to_string();
         let (trace, span) = (id("traceId"), id("spanId"));

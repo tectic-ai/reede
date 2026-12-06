@@ -102,6 +102,10 @@ test('shared Rust offline verifier accepts vector and rejects tamper', { skip: !
   const trusted = { verifier, expectedHead: r2.content_hash, expectedCount: 1 };
   const report = await verifyFile(file, v2.pubkey_hex, trusted);
   assert.equal(report.completeness, 'supplied_segment_only');
+  // Backward compatibility: a single key as a plain string behaves exactly as before,
+  // including a report without the key-set-only `signature_algs` field.
+  assert.equal(report.signature_algs, undefined);
+  assert.equal(report.receipt_count, 1);
   await assert.rejects(verifyFile(file, v2.pubkey_hex, { ...trusted, requireGenesis: true }), ReedeError);
   // Every signed v2 field is tamper-evident, including the outer sequence_no and timestamp.
   for (const [field, value] of [['credits_spent', r2.credits_spent + 1], ['sequence_no', 3], ['timestamp', '2023-11-14T22:13:21.123456Z']]) {
@@ -122,5 +126,29 @@ test('shared Rust offline verifier accepts vector and rejects tamper', { skip: !
   assert.equal(whole.completeness, 'verified_against_trusted_boundary');
   await write({ ...r1, credits_spent: r1.credits_spent + 1 });
   await assert.rejects(verifyFile(file, v1.pubkey_hex, { verifier }), ReedeError);
+
+  // ES256 (a key held in a KMS): same rules, key given as es256:<hex SEC1 point>.
+  const es = await load('reede-v2-es256-vector.json');
+  await write(es.receipt);
+  const esReport = await verifyFile(file, es.pubkey_hex, { verifier, expectedHead: es.receipt.content_hash, expectedCount: 1 });
+  assert.equal(esReport.completeness, 'supplied_segment_only');
+  assert.deepEqual(esReport.signature_algs, ['es256']);
+  await write({ ...es.receipt, credits_spent: es.receipt.credits_spent + 1 });
+  await assert.rejects(verifyFile(file, es.pubkey_hex, { verifier }), ReedeError);
+  // An Ed25519 key never verifies an ES256 receipt; the negative vectors are all refused.
+  await write(es.receipt);
+  await assert.rejects(verifyFile(file, es.ed25519_pubkey_hex, { verifier }), ReedeError);
+  for (const c of (await load('reede-v2-es256-negative-vectors.json')).cases) {
+    await write(c.receipt);
+    await assert.rejects(verifyFile(file, c.pubkey_hex, { verifier }), ReedeError, c.name);
+  }
+
+  // A chain that rotated from Ed25519 to ES256 verifies with both keys, and only both.
+  const mixed = await load('reede-v2-mixed-chain-vector.json');
+  await writeFile(file, JSON.stringify(mixed.chain));
+  const keys = [mixed.ed25519_pubkey_hex, mixed.pubkey_hex];
+  const rotated = await verifyFile(file, keys, { verifier, expectedHead: mixed.expected_head, expectedCount: 4, requireGenesis: true });
+  assert.deepEqual(rotated.signature_algs, ['ed25519', 'es256']);
+  for (const only of keys) await assert.rejects(verifyFile(file, only, { verifier }), ReedeError);
 });
 

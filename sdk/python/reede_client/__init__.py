@@ -20,7 +20,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 JSON = dict[str, Any]
 Token = str | Callable[[], str]
@@ -354,13 +354,21 @@ def _capture_verifier(args: list[str], *, timeout: float = 30) -> tuple[int, byt
                 finish("parent")
 
 
-def verify_file(chain: str | Path, public_key: str, *, verifier: str = "verify", expected_head: str | None = None, expected_count: int | None = None, expected_tenant: str | None = None, require_genesis: bool = False) -> JSON:
+def verify_file(chain: str | Path, public_key: str | Sequence[str], *, verifier: str = "verify", expected_head: str | None = None, expected_count: int | None = None, expected_tenant: str | None = None, require_genesis: bool = False) -> JSON:
     """Use Reede's shared Rust verification core offline, without a shell.
 
     Install the matching Reede verifier separately; an absolute trusted binary
     path is recommended. No network, account or TSA service is needed.
+
+    `public_key` is 32-byte hex (Ed25519) or `es256:<hex SEC1 point>` (ES256). Pass a list
+    for a chain that rotated between keys: each receipt is checked with the key its
+    signer_key_id names.
     """
-    args = [verifier, "--chain", str(chain), "--pubkey", public_key, "--json"]
+    keys = [public_key] if isinstance(public_key, str) else list(public_key)
+    args = [verifier, "--chain", str(chain)]
+    for key in keys:
+        args.extend(["--pubkey", key])
+    args.append("--json")
     for flag, value in [("--expected-head", expected_head), ("--expected-count", expected_count), ("--expected-tenant", expected_tenant)]:
         if value is not None:
             args.extend([flag, str(value)])

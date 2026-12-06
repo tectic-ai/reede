@@ -61,11 +61,20 @@ def run(args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> Non
     subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
+# The features the full release publishes. Release metadata (license inventory,
+# SBOM, RustSec scope) is resolved from exactly these, not --all-features, so an
+# opt-in build feature such as `rfc3161` stays out of the published candidate
+# until it is deliberately added here, to validate-installed-http.py's pinned
+# root_features, and to the RustSec snapshot. Tests still run --all-features.
+# Keep in sync with the RustSec step in .github/workflows/reede-package-validation.yml.
+FULL_RELEASE_FEATURES = "cli,ingest,rfc3161,sdk-conformance"
+
+
 def release_plan(profile: str, target: str | None = None) -> dict:
     if profile == "full":
         return {"profile": profile, "test_flags": ["--all-features"],
                 "build_flags": ["--features", "cli,ingest", "--bins"],
-                "metadata_flags": ["--all-features"], "binaries": ["verify", "reede"],
+                "metadata_flags": ["--features", FULL_RELEASE_FEATURES], "binaries": ["verify", "reede"],
                 "license_scope": "metadata-inventory", "target": None}
     if profile == "offline-verification":
         return {"profile": profile, "test_flags": ["--no-default-features"],
