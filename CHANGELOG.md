@@ -2,7 +2,7 @@
 
 All notable changes to the `reede` crate.
 
-## Unreleased
+## 0.9.1 - 2026-12-23
 
 ### Fixed
 
