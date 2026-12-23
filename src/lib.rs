@@ -8,6 +8,7 @@ pub mod attribution;
 pub mod bands;
 pub mod capability_fingerprint;
 pub mod check;
+pub mod checkpoint;
 pub mod cli;
 pub mod consumer;
 pub mod correction;
@@ -27,6 +28,7 @@ pub mod govern;
 pub mod honesty;
 #[cfg(all(feature = "host", unix))]
 pub mod host;
+pub mod hybrid;
 pub mod hygiene;
 #[cfg(feature = "ingest")]
 pub mod ingest;

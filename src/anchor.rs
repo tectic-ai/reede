@@ -52,7 +52,11 @@ fn next_level(level: &[Hash]) -> Vec<Hash> {
 
 /// Merkle root over the receipts' content hashes, in order. `None` for no leaves.
 pub fn root(content_hashes: &[&str]) -> Option<Hash> {
-    let mut level: Vec<Hash> = content_hashes.iter().map(|c| leaf_hash(c)).collect();
+    root_of(content_hashes.iter().map(|c| leaf_hash(c)).collect())
+}
+
+/// [`root`] over ready-made leaves (the node rule shared with checkpoints).
+pub(crate) fn root_of(mut level: Vec<Hash>) -> Option<Hash> {
     if level.is_empty() {
         return None;
     }
@@ -64,10 +68,14 @@ pub fn root(content_hashes: &[&str]) -> Option<Hash> {
 
 /// Sibling hashes (leaf to root) proving leaf `index` is under [`root`]. `None` if out of range.
 pub fn inclusion_proof(content_hashes: &[&str], index: usize) -> Option<Vec<Hash>> {
-    if index >= content_hashes.len() {
+    proof_of(content_hashes.iter().map(|c| leaf_hash(c)).collect(), index)
+}
+
+/// [`inclusion_proof`] over ready-made leaves.
+pub(crate) fn proof_of(mut level: Vec<Hash>, index: usize) -> Option<Vec<Hash>> {
+    if index >= level.len() {
         return None;
     }
-    let mut level: Vec<Hash> = content_hashes.iter().map(|c| leaf_hash(c)).collect();
     let (mut idx, mut out) = (index, Vec::new());
     while level.len() > 1 {
         let sib = idx ^ 1;
@@ -88,10 +96,27 @@ pub fn verify_inclusion(
     siblings: &[Hash],
     expected: &Hash,
 ) -> bool {
+    verify_path(
+        leaf_hash(content_hash),
+        index,
+        leaf_count,
+        siblings,
+        expected,
+    )
+}
+
+/// [`verify_inclusion`] for a ready-made leaf.
+pub(crate) fn verify_path(
+    leaf: Hash,
+    index: usize,
+    leaf_count: usize,
+    siblings: &[Hash],
+    expected: &Hash,
+) -> bool {
     if index >= leaf_count {
         return false;
     }
-    let (mut idx, mut n, mut acc) = (index, leaf_count, leaf_hash(content_hash));
+    let (mut idx, mut n, mut acc) = (index, leaf_count, leaf);
     let mut sibs = siblings.iter();
     while n > 1 {
         if idx % 2 == 1 {
@@ -291,7 +316,7 @@ pub fn inclusion_ok(entry: &AnchorEntry, inc: &Inclusion, content_hash: &str) ->
     sibs.is_some_and(|s| verify_inclusion(content_hash, inc.index, entry.leaf_count, &s, &root))
 }
 
-fn decode_hash(s: &str) -> Option<Hash> {
+pub(crate) fn decode_hash(s: &str) -> Option<Hash> {
     hex::decode(s).ok()?.try_into().ok()
 }
 

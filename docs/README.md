@@ -12,6 +12,8 @@ operation is implemented.
   for content-hash recomputation and the current two-tier verifier contract.
 - [reede-v2 receipt wire format](receipt-wire-v2.md) is the current emission
   format: 11 signed fields, signer key id, and the chain rules.
+- [Checkpoints](checkpoint.md) (proposed, unused) specify the `ed25519+ml-dsa-65` signature and the
+  records that cover ranges of a receipt chain with it.
 - [Pending timestamps and two-tier status](decisions/H8-pending-timestamp-two-tier.md)
   explains why a valid signature does not establish a trusted timestamp.
 

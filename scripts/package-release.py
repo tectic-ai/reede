@@ -22,7 +22,7 @@ import tempfile
 import tomllib
 
 ROOT_FILES = {"Cargo.toml", "Cargo.lock", "README.md", "CHANGELOG.md", "LICENSE", "NOTICE"}
-OPTIONAL_ROOT_FILES = {"CONTRIBUTING.md", "SECURITY.md"}
+OPTIONAL_ROOT_FILES = {"CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md"}
 ROOT_DIRS = {"src", "tests", "examples", "docs", "scripts", "sdk", "skills", ".github"}
 EXCLUDED = {"__pycache__", "node_modules", "target", "build", "dist", ".git", ".DS_Store"}
 

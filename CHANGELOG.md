@@ -2,7 +2,30 @@
 
 All notable changes to the `reede` crate.
 
-## 0.9.0 - unreleased
+## Unreleased
+
+### Fixed
+
+- **Parallel writers.** Two writers appending to one tenant's chain at the same moment could link a
+  receipt to the wrong predecessor and break the chain. The writer now detects this and retries, and
+  the in-memory store refuses a sequence number that is already taken. 0.9.0 is affected.
+
+### Added
+
+- **`feedback` example.** Human edits captured as signals, judged, proposed as one lesson, replayed
+  against the corrected drafts and applied only after a named person approves.
+- **Hybrid-signed checkpoints** (feature `hybrid`, off by default, library only). The
+  `ed25519+ml-dsa-65` composite signature of RFC 10073 and a checkpoint record over ranges of a
+  receipt chain, with offline verification (`verify_export_checkpointed`). No signer uses it, and
+  receipts and anchors are unchanged. Without the feature it fails as unsupported. See
+  `docs/checkpoint.md`.
+
+### Changed
+
+- README: tested three-step quick start, and Reede's place in the tectic suite next to takeln and
+  weeger. Added a code of conduct.
+
+## 0.9.0 - 2026-12-06
 
 ### Added
 

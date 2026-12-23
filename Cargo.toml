@@ -64,9 +64,19 @@ const-oid = { version = "0.9.6", optional = true }
 rsa = { version = "0.9.10", default-features = false, features = ["std", "sha2"], optional = true }
 p384 = { version = "0.13.1", default-features = false, features = ["ecdsa", "pkcs8", "std"], optional = true }
 
+# ML-DSA-65 half of the hybrid signature (src/hybrid.rs). Builds C and assembly, so optional.
+# Pinned exactly: the context-string call it needs is behind aws-lc-rs' `unstable` feature.
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "alloc", "unstable"], optional = true }
+
+[dev-dependencies]
+# Test-only cross-check of the ML-DSA half against a second implementation.
+ml-dsa = { version = "=0.1.3", default-features = false, features = ["alloc"] }
+
 [features]
 default = []
 rfc3161 = ["dep:cms", "dep:der", "dep:x509-cert", "dep:const-oid", "dep:rsa", "dep:p384"]
+# Sign and verify `ed25519+ml-dsa-65` (checkpoints). Without it they fail as unsupported.
+hybrid = ["dep:aws-lc-rs"]
 cli = ["dep:reqwest"]
 ingest = ["dep:prost"]
 # `reede-host`: the sandbox agent for a gVisor host. reqwest (already optional for `cli`) is the

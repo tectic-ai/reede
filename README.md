@@ -1,11 +1,76 @@
-# Reede
+<h1>
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/media/reede-compact.svg">
+    <img alt="Reede: A leash for AI agents. A receipt you can verify. Part of the tectic suite." width="100%" src="docs/media/reede-social.svg">
+  </picture>
+</h1>
 
-Reede is a runtime for AI agents. It runs each agent action under temporary, explicit,
-revocable authority, and leaves a signed account of the action that anyone can verify
-later, offline, under a trusted producer key. A signature protects the account's
-integrity; it does not prove execution truth if the signer is compromised.
+Reede is a Rust library and command-line tool that limits what an AI agent may do and signs a record of what it did, so anyone with your public key can check that record offline.
 
-Govern any agent: bring the one you have, point its OpenTelemetry exporter at Reede, and keep a receipt for everything it reported.
+One of three parts of the **tectic suite**: [takeln](https://github.com/tectic-ai/takeln) runs + **Reede proves** + [weeger](https://github.com/tectic-ai/weeger) learns.
+
+<img align="right" width="420" src="docs/media/quickstart.svg" alt="Terminal replay: Reede seals a refund, then rejects the record after the amount is changed">
+
+## Quick start
+
+You need [Rust 1.89 or newer](https://rustup.rs) and curl. No account, no API key.
+
+**1. Install and start.** Reede listens on `127.0.0.1:4318` for OpenTelemetry traces.
+
+```sh
+cargo install reede --features ingest
+reede serve &
+```
+
+**2. Report one action.** This stands in for your agent: a refund of 25 EUR. Then check the signed record. Expect `OK: 1 reported receipt(s) verify`.
+
+```sh
+curl -fsS http://127.0.0.1:4318/v1/traces -H 'Content-Type: application/json' -d '{"resourceSpans":[{"scopeSpans":[{"spans":[{
+  "traceId":"5b8efff798038103d269b633813fc60c","spanId":"eee19b7ec3c1b174",
+  "name":"send_refund","startTimeUnixNano":"1766500000000000000",
+  "endTimeUnixNano":"1766500001000000000",
+  "attributes":[{"key":"amount_eur","value":{"stringValue":"25"}}]}]}]}]}'
+reede ingest check --out reede-ingest --pubkey "$(cat reede-ingest/pubkey.hex)"
+```
+
+**3. Change the evidence.** Make it 2500 EUR and check again. Expect `FAIL: seq 1: span file does not match the receipt summary`.
+
+```sh
+sed -i.bak 's/"25"/"2500"/' reede-ingest/spans/1.json
+reede ingest check --out reede-ingest --pubkey "$(cat reede-ingest/pubkey.hex)"
+```
+
+**Use your own agent.** Point its OpenTelemetry exporter at `http://127.0.0.1:4318`. [LangGraph and Mastra examples](examples/otel) run with fake models and no API key. [docs/ingest.md](docs/ingest.md) has the limits and file layout.
+
+## One suite, three parts
+
+| Part | Its job | What you get |
+|---|---|---|
+| [takeln](https://github.com/tectic-ai/takeln) | **Runs** the agent | durable steps, crash recovery, approval gates, budgets |
+| **Reede** (this repository) | **Governs** it and **proves** what it did | spending limits, allowed hosts, expiring credentials, signed receipts |
+| [weeger](https://github.com/tectic-ai/weeger) | **Learns** from the people who correct it | edits as evidence, proposed lessons, replay checks, human approval |
+
+A run goes through them in that order: takeln pauses it for a person, Reede refuses it or signs a receipt for it, and weeger ties the person's correction to that same receipt. [One runnable example](https://github.com/tectic-ai/weeger/blob/main/examples/suite.rs) shows all three on a single reply.
+
+Use one part or all of them. takeln and Reede do not depend on each other. weeger is the feedback part of the Reede crate under its own name, so installing weeger installs Reede. All three are Rust and Apache-2.0. The names are Plattdeutsch, because the suite is built in Hamburg.
+
+## What a receipt proves
+
+The quick start shows the *reported* tier. A reported receipt
+proves what the agent reported and when this machine sealed it. It does not prove the report is
+true, and whoever runs `reede serve` holds the signing key. Receipts are signed, not
+timestamped: no trusted timestamp authority is involved, so the dates are the sealing machine's
+claim. Pass `--pubkey` with a key you obtained out of band; without it the check only shows the
+directory is self-consistent.
+
+**Privacy.** Spans are stored in clear in `reede-ingest/spans/`. Some frameworks put full
+prompts and completions in span attributes, and sharing span files for verification discloses
+them. Keep the output directory private (it is created mode 0700) and share only what you intend
+to disclose.
+
+A signature protects the record's integrity. It does not prove that the signer told the truth, or that the signer was not compromised.
+
+## What Reede does
 
 The product is the *leash*, not the deploy experience:
 
@@ -31,45 +96,6 @@ that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
 Reede is early (`0.9.0`, pre-1.0) and the API can still change between minor versions.
 
-## Verified receipt in 5 minutes
-
-Bring an agent you already have, with any framework that exports OpenTelemetry traces. Reede
-seals every span into a signed, hash-chained receipt on your own machine, and a verifier checks
-the result offline. You need Rust 1.89 or newer.
-
-```sh
-cargo install --path . --features ingest      # from a checkout of this repository
-# once published: cargo install reede --features ingest
-
-reede serve                                   # local OTLP/HTTP ingest on http://127.0.0.1:4318
-```
-
-Point your OpenTelemetry exporter at `http://127.0.0.1:4318` (a base URL; `/v1/traces` is
-appended) and run your agent. Complete LangGraph and Mastra examples, each with a `run.sh`
-that uses fake models and needs no API key, are in [examples/otel](examples/otel). Then:
-
-```sh
-reede ingest check --out reede-ingest --pubkey "$(cat reede-ingest/pubkey.hex)"
-reede receipt verify --chain reede-ingest/chain.json --pubkey "$(cat reede-ingest/pubkey.hex)"
-```
-
-`ingest check` recomputes every span file's hash against its receipt and fails if a span file
-was edited, a receipt was changed or removed, or the chain is cut short. `receipt verify` checks
-the chain and signatures and prints a verdict such as `SIGNED, NOT TIMESTAMPED`. Details,
-limits and the file layout are in [docs/ingest.md](docs/ingest.md).
-
-**What this proves, and what it does not.** This is the *reported* tier. A reported receipt
-proves what the agent reported and when this machine sealed it. It does not prove the report is
-true, and whoever runs `reede serve` holds the signing key. Receipts are signed, not
-timestamped: no trusted timestamp authority is involved, so the dates are the sealing machine's
-claim. Pass `--pubkey` with a key you obtained out of band; without it the check only shows the
-directory is self-consistent.
-
-**Privacy.** Spans are stored in clear in `reede-ingest/spans/`. Some frameworks put full
-prompts and completions in span attributes, and sharing span files for verification discloses
-them. Keep the output directory private (it is created mode 0700) and share only what you intend
-to disclose.
-
 ## Examples
 
 Run these from the repository root. They use no network once the crates are downloaded, and
@@ -81,6 +107,7 @@ cargo run --locked --example manifest    # parse a manifest, derive its policy, 
 cargo run --locked --example leash       # egress, grants, budget, tokens, leases: allowed and refused
 cargo run --locked --example receipt     # emit a signed, chained receipt chain and export it
 cargo run --locked --example verify      # verify that chain, then watch five tampered copies fail
+cargo run --locked --example feedback    # human edits become a proposed lesson a person approves
 ```
 
 Each example exits non-zero if any of its checks has an unexpected outcome, so they double
@@ -92,6 +119,7 @@ as smoke tests. Signing keys in the examples are generated in-process and never 
 | `leash` | `AllowlistEgress`, `grant_permits`, `InMemoryLedger`, `TokenBudget` and `InMemoryLeaseManager`, each in both directions |
 | `receipt` | three runs that reserve and settle credits and emit one receipt each; writes `chain.json` and `pubkey.hex` |
 | `verify` | `verify_chain` and `verify_receipt_two_tier` on the genuine chain, then on copies with an edited field, an edited summary, a recomputed hash, the wrong key and a dropped receipt |
+| `feedback` | a reviewer's edits captured as signals, judged, and turned into one proposed lesson; the corrected drafts replayed with and without it; applying it refused until a named person approves. The agent is a hard-coded stand-in, so this shows the mechanism, not a measured improvement |
 
 ## Verify a receipt
 
@@ -203,7 +231,8 @@ Built and tested in this crate:
 - `reede serve` (feature `ingest`): a local OTLP/HTTP ingest that seals reported spans into
   `reede-v2` receipts, and `reede ingest check`;
 - the feedback subsystem (signals, producers, reducers, promotion, memory hygiene, the
-  golden set), which a host application consumes.
+  golden set), which a host application consumes. The crate ships in-memory stores only; a host
+  brings its own durable ones. Start with `examples/feedback.rs`.
 
 The production receipt writer belongs to the host application, not this crate: a host emits its
 run receipts through `emit_execution_receipt_timestamped`, and its durable stores implement this
@@ -235,7 +264,7 @@ Not wired yet. Do not rely on these:
 | Path | What |
 |---|---|
 | `src/` | the library; `src/bin/verify.rs` is the offline verifier, `src/bin/reede.rs` the CLI |
-| `examples/` | the four runnable examples above, and `examples/otel` (LangGraph, Mastra) |
+| `examples/` | the five runnable examples above, and `examples/otel` (LangGraph, Mastra) |
 | `tests/` | integration tests and the `reede-v1` fixtures |
 | `docs/` | [public specifications](docs/README.md) and the [ingest guide](docs/ingest.md) |
 | `scripts/` | dependency-boundary checker, release-candidate builder and Python tests |
@@ -263,9 +292,11 @@ features. It rejects missing graph data and any reached local package outside
 this directory, including symlink escapes. A missing standalone lockfile is a
 release blocker; do not copy the monorepo lock and call it validated.
 
-The workflow in `.github/workflows/ci.yml` also runs all four examples and checks
+The workflow in `.github/workflows/ci.yml` also runs all five examples and checks
 that the shipping verifier accepts a signed chain and rejects a tampered one.
 
 ## License
 
-Apache-2.0. See `LICENSE` and `NOTICE`.
+[Apache-2.0](LICENSE). See also [NOTICE](NOTICE).
+
+[Contributing](CONTRIBUTING.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Security](SECURITY.md) | [Changelog](CHANGELOG.md)

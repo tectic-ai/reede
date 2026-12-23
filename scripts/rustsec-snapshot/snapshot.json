@@ -13,6 +13,8 @@
     "async-trait",
     "atomic-waker",
     "autocfg",
+    "aws-lc-rs",
+    "aws-lc-sys",
     "base16ct",
     "base64",
     "base64ct",
@@ -25,18 +27,22 @@
     "cfg_aliases",
     "chacha20",
     "chrono",
+    "cmake",
+    "cmov",
     "cms",
     "const-oid",
     "core-foundation-sys",
     "cpufeatures",
     "crypto-bigint",
     "crypto-common",
+    "ctutils",
     "curve25519-dalek",
     "curve25519-dalek-derive",
     "der",
     "der_derive",
     "digest",
     "displaydoc",
+    "dunce",
     "ecdsa",
     "ed25519",
     "ed25519-dalek",
@@ -63,6 +69,7 @@
     "http-body",
     "http-body-util",
     "httparse",
+    "hybrid-array",
     "hyper",
     "hyper-rustls",
     "hyper-util",
@@ -81,7 +88,9 @@
     "ipnet",
     "itertools",
     "itoa",
+    "jobserver",
     "js-sys",
+    "keccak",
     "lazy_static",
     "libc",
     "libm",
@@ -92,6 +101,8 @@
     "matchers",
     "memchr",
     "mio",
+    "ml-dsa",
+    "module-lattice",
     "nu-ansi-term",
     "num-bigint-dig",
     "num-integer",
@@ -107,6 +118,7 @@
     "pin-project-lite",
     "pkcs1",
     "pkcs8",
+    "pkg-config",
     "potential_utf",
     "ppv-lite86",
     "primeorder",
@@ -147,6 +159,7 @@
     "serde_spanned",
     "serde_urlencoded",
     "sha2",
+    "shake",
     "sharded-slab",
     "shlex",
     "signal-hook-registry",
@@ -156,6 +169,7 @@
     "socket2",
     "spin",
     "spki",
+    "sponge-cursor",
     "stable_deref_trait",
     "subtle",
     "syn",
@@ -6834,6 +6848,31 @@
       "size": 2458
     },
     {
+      "path": "crates/aws-lc-sys/RUSTSEC-2026-0044.md",
+      "sha": "1b94e75fd3f44989e268a57fa13a789215ebcf35",
+      "size": 1410
+    },
+    {
+      "path": "crates/aws-lc-sys/RUSTSEC-2026-0045.md",
+      "sha": "7cb5517c7258f8a636f159b184c8d362bbd09a41",
+      "size": 1497
+    },
+    {
+      "path": "crates/aws-lc-sys/RUSTSEC-2026-0046.md",
+      "sha": "a0f51147388090f31fb09f6b6a8bee44420918da",
+      "size": 1113
+    },
+    {
+      "path": "crates/aws-lc-sys/RUSTSEC-2026-0047.md",
+      "sha": "92302ef413f6ce7d5ba516b21678b3a96af0f168",
+      "size": 1075
+    },
+    {
+      "path": "crates/aws-lc-sys/RUSTSEC-2026-0048.md",
+      "sha": "b18a60a1472848ab63164c8d1ee25954f1158621",
+      "size": 1353
+    },
+    {
       "path": "crates/base64/RUSTSEC-2017-0004.md",
       "sha": "9f23ea17de30b520b444d781f018e293ee0726c1",
       "size": 1005
@@ -6862,6 +6901,11 @@
       "path": "crates/chrono/RUSTSEC-2020-0159.md",
       "sha": "84d1a4ac0fd9bb935da8ec4c6685a91e3973df67",
       "size": 781
+    },
+    {
+      "path": "crates/cmov/RUSTSEC-2026-0003.md",
+      "sha": "52a930e720015bac0e21084364ede8675b4a0881",
+      "size": 1924
     },
     {
       "path": "crates/curve25519-dalek/RUSTSEC-2024-0344.md",
@@ -6959,6 +7003,11 @@
       "size": 2481
     },
     {
+      "path": "crates/keccak/RUSTSEC-2026-0012.md",
+      "sha": "a495403067a3a738bda3e39744fb0d103573aed9",
+      "size": 1116
+    },
+    {
       "path": "crates/lock_api/RUSTSEC-2020-0070.md",
       "sha": "8d6a474bfe35b7ee76a0d2d4713572da9fb0b299",
       "size": 1295
@@ -6972,6 +7021,11 @@
       "path": "crates/mio/RUSTSEC-2024-0019.md",
       "sha": "2d88c4bef93e8a1538514052e8b06e11a7ed1f15",
       "size": 2438
+    },
+    {
+      "path": "crates/ml-dsa/RUSTSEC-2025-0144.md",
+      "sha": "36ace6170205b87eb41942d35e0039f25e84e2dd",
+      "size": 1809
     },
     {
       "path": "crates/once_cell/RUSTSEC-2019-0017.md",

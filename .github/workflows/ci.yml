@@ -66,9 +66,9 @@ jobs:
       - name: All-feature tests (including lifecycle CLI)
         run: cargo test --package reede --locked --all-features
 
-      - name: Four examples
+      - name: Five examples
         run: |
-          for example in manifest leash receipt verify; do
+          for example in manifest leash receipt verify feedback; do
             echo "::group::example $example"
             cargo run --quiet --package reede --locked --example "$example"
             echo "::endgroup::"

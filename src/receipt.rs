@@ -259,6 +259,12 @@ impl ReceiptStore for InMemoryReceiptStore {
                     ),
                 });
             }
+            // As a durable store's unique (tenant, sequence) index does.
+            if receipt.sequence_no <= last.sequence_no {
+                return Err(ReedeError::ReceiptHeadConflict {
+                    reason: format!("sequence {} already claimed", receipt.sequence_no),
+                });
+            }
         } else if receipt.prev_hash.is_some() {
             // First receipt in chain should have prev_hash None
             return Err(ReedeError::ReceiptSigningFailed {
@@ -386,8 +392,11 @@ pub async fn emit_execution_receipt_timestamped(
     // bounded number of times so both distinct side effects can finalize while
     // never accepting a fork. Non-conflict storage/signing errors fail closed.
     for attempt in 0..MAX_RECEIPT_APPEND_ATTEMPTS {
-        let latest_hash = store.latest_hash(tenant_id).await?;
+        // Sequence before hash: a receipt appended between the two reads then holds our slot,
+        // which is a head conflict. The other way round we would take the slot after it while
+        // linking to the receipt before it, and the chain would break unnoticed.
         let latest_seq = store.latest_sequence(tenant_id).await?;
+        let latest_hash = store.latest_hash(tenant_id).await?;
         let mut receipt = ExecutionReceipt {
             task_id,
             tenant_id: tenant_id.to_string(),
@@ -571,6 +580,15 @@ pub fn verify_receipt_signature_with(
             {
                 return Err(fail(
                     "receipt names an ES256 key but an Ed25519 key was supplied".into(),
+                ));
+            }
+            // A hybrid key's Ed25519 half is not a receipt key (docs/checkpoint.md).
+            if r.signer_key_id
+                .as_deref()
+                .is_some_and(|id| id.starts_with(crate::hybrid::HYBRID_ID_PREFIX))
+            {
+                return Err(fail(
+                    "receipt names a hybrid key but a classical signature was supplied".into(),
                 ));
             }
             let sig_bytes: [u8; 64] = sig_raw
@@ -1467,5 +1485,62 @@ mod tests {
         assert!(verify_receipt_two_tier(&r, &signer.verifying_key())
             .unwrap()
             .is_pending_timestamp());
+    }
+
+    #[tokio::test]
+    async fn a_receipt_appended_between_the_two_head_reads_does_not_break_the_chain() {
+        /// Claims slots by sequence alone, as a database's unique index does. Another writer
+        /// appends right after the first read of the head.
+        struct Overtaken {
+            rows: Mutex<Vec<ExecutionReceipt>>,
+            next: Mutex<Option<ExecutionReceipt>>,
+        }
+        impl Overtaken {
+            fn read<T>(&self, of: impl Fn(&ExecutionReceipt) -> T) -> Option<T> {
+                let mut rows = self.rows.lock().unwrap();
+                let read = rows.last().map(of);
+                rows.extend(self.next.lock().unwrap().take());
+                read
+            }
+        }
+        #[async_trait]
+        impl ReceiptStore for Overtaken {
+            async fn append(&self, receipt: ExecutionReceipt) -> Result<(), ReedeError> {
+                let mut rows = self.rows.lock().unwrap();
+                if rows.iter().any(|r| r.sequence_no == receipt.sequence_no) {
+                    return Err(ReedeError::ReceiptHeadConflict {
+                        reason: "slot taken".to_string(),
+                    });
+                }
+                rows.push(receipt);
+                Ok(())
+            }
+            async fn chain(&self, _: &str) -> Result<Vec<ExecutionReceipt>, ReedeError> {
+                Ok(self.rows.lock().unwrap().clone())
+            }
+            async fn latest_hash(&self, _: &str) -> Result<Option<String>, ReedeError> {
+                Ok(self.read(|r| r.content_hash.clone()))
+            }
+            async fn latest_sequence(&self, _: &str) -> Result<u64, ReedeError> {
+                Ok(self.read(|r| r.sequence_no).unwrap_or(0))
+            }
+        }
+
+        let signer = InMemoryReceiptSigner::generate_random();
+        let id = Uuid::new_v4();
+        let other = InMemoryReceiptStore::new();
+        let next = emit_execution_receipt(&signer, &other, id, "t", "other", 1, 1, 0, None)
+            .await
+            .unwrap();
+        let store = Overtaken {
+            rows: Mutex::new(Vec::new()),
+            next: Mutex::new(Some(next)),
+        };
+        emit_execution_receipt(&signer, &store, id, "t", "ours", 1, 1, 0, None)
+            .await
+            .unwrap();
+        let chain = store.chain("t").await.unwrap();
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[1].prev_hash.as_ref(), Some(&chain[0].content_hash));
     }
 }

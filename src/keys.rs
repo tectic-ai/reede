@@ -178,6 +178,11 @@ impl KeySet {
     /// Verify the signature of `r` and return the algorithm that verified it. The content hash
     /// is not recomputed here (see [`verify_receipt_in`]).
     pub fn verify_signature(&self, r: &ExecutionReceipt) -> Result<&'static str, ReedeError> {
+        self.verifying_key(r).map(ReceiptKey::alg)
+    }
+
+    /// [`KeySet::verify_signature`], returning the trusted key that verified it.
+    pub(crate) fn verifying_key(&self, r: &ExecutionReceipt) -> Result<&ReceiptKey, ReedeError> {
         let candidates: Vec<&KeyEntry> = match r.signer_key_id.as_deref() {
             Some(id) => self
                 .entries
@@ -212,7 +217,7 @@ impl KeySet {
                 }
             }
             match verify_receipt_signature_with(r, &entry.key) {
-                Ok(()) => return Ok(entry.key.alg()),
+                Ok(()) => return Ok(&entry.key),
                 Err(e) => last = Some(e),
             }
         }

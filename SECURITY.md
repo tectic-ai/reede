@@ -1,6 +1,6 @@
 # Security policy
 
-Reede 0.1.x is pre-1.0. No stable production-support window or external security
+Reede is pre-1.0. No stable production-support window or external security
 certification is declared. Only the current development line receives fixes;
 consumers should review changes and pin an exact reviewed version.
 
