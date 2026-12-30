@@ -94,15 +94,14 @@ def require_full_profile(candidate: Path, manifest: dict) -> dict[str, Path]:
             or selection.get("target") is not None):
         raise ValueError("candidate feature/target selection is not the supported full profile")
     version = manifest.get("version")
-    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError("unsupported candidate version")
+    py_version = base.python_version(version)
     paths = {
         "verify": candidate / "linux-x86_64/verify",
         "reede": candidate / "linux-x86_64/reede",
-        "wheel": candidate / f"reede_client-{version}-py3-none-any.whl",
+        "wheel": candidate / f"reede_client-{py_version}-py3-none-any.whl",
         "npm": candidate / f"reede-client-{version}.tgz",
         "source": candidate / f"reede-{version}-source.tar.gz",
-        "sdist": candidate / f"reede_client-{version}.tar.gz",
+        "sdist": candidate / f"reede_client-{py_version}.tar.gz",
     }
     declared = {item.get("path") for item in manifest.get("artifacts", []) if isinstance(item, dict)}
     if not {p.relative_to(candidate).as_posix() for p in paths.values()} <= declared:
@@ -113,7 +112,7 @@ def require_full_profile(candidate: Path, manifest: dict) -> dict[str, Path]:
     for name in ("wheel", "npm", "source", "sdist"):
         if not paths[name].is_file():
             raise ValueError(f"full candidate {name} artifact is missing")
-    wheels = list(candidate.glob(f"reede_client-{version}-*.whl"))
+    wheels = list(candidate.glob(f"reede_client-{py_version}-*.whl"))
     if wheels != [paths["wheel"]]:
         raise ValueError("candidate must contain exactly the supported Python wheel")
     return paths
@@ -222,12 +221,13 @@ def validate(candidate: Path, output: Path) -> dict:
         work.mkdir(mode=0o700)
         base.extract(paths["source"], work / "source")
         version = manifest["version"]
+        py_version = base.python_version(version)
         source = work / "source" / f"reede-{version}"
         base.extract(paths["sdist"], work / "sdist")
-        sdist = work / "sdist" / f"reede_client-{version}"
+        sdist = work / "sdist" / f"reede_client-{py_version}"
         python_project = tomllib.loads((source / "sdk/python/pyproject.toml").read_text())["project"]
         node_project = json.loads((source / "sdk/typescript/package.json").read_text())
-        if (python_project.get("name") != "reede-client" or python_project.get("version") != version
+        if (python_project.get("name") != "reede-client" or python_project.get("version") != py_version
                 or node_project.get("name") != "@reede/client" or node_project.get("version") != version):
             raise ValueError("SDK source identities/version do not match the full candidate")
         report["source_archive_sdk_identity"] = {"python": python_project["name"], "node": node_project["name"], "version": version}
@@ -249,7 +249,7 @@ def validate(candidate: Path, output: Path) -> dict:
             "print(json.dumps({'module':reede_client.__file__,'names':d.metadata.get_all('Name'),"
             "'versions':d.metadata.get_all('Version'),'distribution_module':str(d.locate_file('reede_client/__init__.py'))}))"], work)
         py_identity = json.loads(py_json)
-        base.python_identity(py_identity, version)
+        base.python_identity(py_identity, py_version)
         py_module = installed_python_path(py_identity["module"], py)
         if Path(py_identity["distribution_module"]).resolve(strict=True) != py_module:
             raise ValueError("installed distribution metadata does not identify imported Python SDK")

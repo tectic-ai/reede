@@ -74,6 +74,21 @@ class IdentityAndProfileFixtures(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "both verify and reede"):
             validator.require_full_profile(Path(tmp), manifest)
 
+    def test_release_candidate_uses_each_registrys_version_spelling(self):
+        names = ["linux-x86_64/verify", "linux-x86_64/reede", "reede_client-1.0.0rc1-py3-none-any.whl",
+                 "reede-client-1.0.0-rc.1.tgz", "reede-1.0.0-rc.1-source.tar.gz", "reede_client-1.0.0rc1.tar.gz"]
+        manifest = {**self.full_manifest(), "version": "1.0.0-rc.1", "artifacts": [{"path": name} for name in names]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in names:
+                (Path(tmp) / name).parent.mkdir(exist_ok=True)
+                (Path(tmp) / name).touch(mode=0o755)
+            paths = validator.require_full_profile(Path(tmp), manifest)
+        self.assertEqual(paths["wheel"].name, names[2])
+        self.assertEqual(paths["npm"].name, names[3])
+        for version in ("1.0.0-beta", "1.0.0-rc.1/..", "1.0.0rc1", None):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "unsupported candidate version"):
+                validator.require_full_profile(Path("."), {**manifest, "version": version})
+
     def test_source_tree_python_and_node_fallbacks_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

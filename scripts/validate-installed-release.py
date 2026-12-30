@@ -332,6 +332,13 @@ def check_files(source: Path, sdist: Path, installed_python: Path, installed_nod
     return len(pairs)
 
 
+def python_version(version) -> str:
+    """The Python spelling of a candidate version: 1.0.0-rc.1 is 1.0.0rc1 (PEP 440)."""
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+(-rc\.\d+)?", version):
+        raise ValueError("unsupported candidate version")
+    return version.replace("-rc.", "rc")
+
+
 def python_identity(identity: dict, version: str):
     names, versions = identity.get("names"), identity.get("versions")
     if (not isinstance(names, list) or len(names) != 1 or not isinstance(names[0], str)
@@ -368,33 +375,32 @@ def validate(candidate: Path, output: Path):
             raise ValueError("candidate integrity was not verified")
         manifest = json.loads((candidate / "release.json").read_text())
         version = manifest["version"]
-        if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
-            raise ValueError("unsupported candidate version format")
+        py_version = python_version(version)
         if manifest.get("profile") != "offline-verification" or manifest["build_scope"]["native_binaries"] != ["verify"]:
             raise ValueError("an explicit offline-verification candidate is required")
         source_archive = candidate / f"reede-{version}-source.tar.gz"
-        wheels = list(candidate.glob(f"reede_client-{version}-*.whl"))
+        wheels = list(candidate.glob(f"reede_client-{py_version}-*.whl"))
         if len(wheels) != 1:
             raise ValueError("exactly one matching SDK wheel is required")
         wheel = wheels[0]
         npm_archive = candidate / f"reede-client-{version}.tgz"
-        sdist_archive = candidate / f"reede_client-{version}.tar.gz"
+        sdist_archive = candidate / f"reede_client-{py_version}.tar.gz"
         verifier = candidate / "linux-x86_64/verify"
         if not verifier.is_file() or not os.access(verifier, os.X_OK):
             raise ValueError("candidate verifier missing or not executable")
         extract(source_archive, work / "source")
         source = work / "source" / f"reede-{version}"
         extract(sdist_archive, work / "sdist")
-        sdist = work / "sdist" / f"reede_client-{version}"
+        sdist = work / "sdist" / f"reede_client-{py_version}"
         python_project = tomllib.loads((source / "sdk/python/pyproject.toml").read_text())["project"]
         node_project = json.loads((source / "sdk/typescript/package.json").read_text())
         if (re.sub(r"[-_.]+", "-", python_project["name"]).lower() != "reede-client"
-                or python_project["version"] != version
+                or python_project["version"] != py_version
                 or node_project["name"] != "@reede/client" or node_project["version"] != version):
             raise ValueError("SDK/source candidate versions disagree")
         sdist_metadata = Parser().parsestr((sdist / "PKG-INFO").read_text())
         report["sdist_python_distribution"] = python_identity({"names": sdist_metadata.get_all("Name"),
-            "versions": sdist_metadata.get_all("Version")}, version)
+            "versions": sdist_metadata.get_all("Version")}, py_version)
         report.update(check_inventories(candidate, source, manifest))
         node_version, _ = runner.run(["node", "--test-isolation=none", "--eval",
             "if(Number(process.versions.node.split('.')[0])<22)process.exit(1);console.log(process.versions.node)"], work)
@@ -412,7 +418,7 @@ def validate(candidate: Path, output: Path):
             "print(json.dumps({'module':reede_client.__file__,'names':d.metadata.get_all('Name'),'versions':d.metadata.get_all('Version'),"
             "'distribution_module':str(d.locate_file('reede_client/__init__.py'))}))"], work)
         identity = json.loads(identity_json)
-        report["installed_python_distribution"] = python_identity(identity, version)
+        report["installed_python_distribution"] = python_identity(identity, py_version)
         module = Path(identity["module"]).resolve(strict=True)
         if Path(identity["distribution_module"]).resolve(strict=True) != module:
             raise ValueError("installed distribution does not identify the imported SDK implementation")

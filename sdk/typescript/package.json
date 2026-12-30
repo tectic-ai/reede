@@ -1,6 +1,6 @@
 {
   "name": "@reede/client",
-  "version": "0.11.0",
+  "version": "1.0.0-rc.1",
   "description": "Authenticated Reede lifecycle and agent-host clients with offline receipt verification",
   "type": "module",
   "main": "./src/index.js",
