@@ -16,12 +16,17 @@ use std::sync::Mutex;
 /// The complete callable surface that requires a tenant approval.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct CapabilityDescriptor {
+    /// Name the capability is called by; unique within one tenant's set.
     pub name: String,
+    /// Description shown to the model.
     pub description: String,
+    /// Transport the capability is reached over.
     pub transport: String,
     /// Stable endpoint identity, not a resolved IP or a secret-bearing URL.
     pub endpoint: String,
+    /// JSON Schema of the input.
     pub input_schema: Value,
+    /// JSON Schema of the output.
     pub output_schema: Value,
 }
 
@@ -105,32 +110,52 @@ fn canonical_json(value: &Value) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
+/// Whether a capability may be called.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum CapabilityApprovalState {
+    /// A person approved this exact fingerprint.
     Approved,
+    /// New or changed; calls are refused until it is approved.
     ApprovalRequired,
 }
 
+/// The approval record of one capability.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CapabilityApproval {
+    /// Fingerprint the record is about.
     pub fingerprint: String,
+    /// Whether that fingerprint is approved.
     pub state: CapabilityApprovalState,
+    /// Who approved it.
     pub approved_by: Option<String>,
+    /// When it was approved.
     pub approved_at: Option<DateTime<Utc>>,
 }
 
+/// How a capability differs from the recorded set.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CapabilityChangeKind {
+    /// Not recorded before.
     Added,
+    /// Recorded before, no longer offered.
     Removed,
+    /// Same name, different fingerprint.
     Changed,
 }
 
+/// One difference found by [`CapabilityApprovalRegistry::reconcile`].
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CapabilityChange {
+    /// Name of the capability.
     pub name: String,
+    /// What happened to it.
     pub kind: CapabilityChangeKind,
+    /// Fingerprint on record before; `None` when added.
     pub previous_fingerprint: Option<String>,
+    /// Fingerprint offered now; `None` when removed.
     pub current_fingerprint: Option<String>,
 }
 
@@ -138,11 +163,14 @@ pub struct CapabilityChange {
 /// surface. Any non-empty `changes` list requires explicit approval before
 /// affected capability calls can proceed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CapabilityReconciliation {
+    /// The differences, sorted by name.
     pub changes: Vec<CapabilityChange>,
 }
 
 impl CapabilityReconciliation {
+    /// True when nothing differs from the recorded set.
     pub fn is_unchanged(&self) -> bool {
         self.changes.is_empty()
     }
@@ -161,6 +189,7 @@ impl Default for CapabilityApprovalRegistry {
 }
 
 impl CapabilityApprovalRegistry {
+    /// An empty registry: every capability needs approval.
     pub fn new() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
@@ -300,6 +329,7 @@ impl CapabilityApprovalRegistry {
         Ok(())
     }
 
+    /// The approval record of a capability, if the tenant has one.
     pub fn approval(&self, tenant_id: &str, capability: &str) -> Option<CapabilityApproval> {
         self.entries
             .lock()

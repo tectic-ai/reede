@@ -9,11 +9,17 @@
 use crate::error::ReedeError;
 use std::sync::{Arc, Mutex};
 
+/// The state of a [`TokenBudget`] at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TokenBudgetSnapshot {
+    /// The ceiling.
     pub limit_tokens: u64,
+    /// Tokens used.
     pub consumed_tokens: u64,
+    /// Tokens set aside for calls in progress.
     pub reserved_tokens: u64,
+    /// True once no further call may start.
     pub exhausted: bool,
 }
 
@@ -32,6 +38,7 @@ pub struct TokenBudget {
 }
 
 impl TokenBudget {
+    /// A budget with this ceiling. 0 allows no call.
     pub fn new(limit_tokens: u64) -> Self {
         Self {
             limit_tokens,
@@ -82,6 +89,7 @@ impl TokenBudget {
         Ok(())
     }
 
+    /// The current state.
     pub fn snapshot(&self) -> TokenBudgetSnapshot {
         let state = self.state.lock().expect("token budget mutex poisoned");
         TokenBudgetSnapshot {
@@ -92,6 +100,7 @@ impl TokenBudget {
         }
     }
 
+    /// Tokens neither used nor set aside.
     pub fn remaining_tokens(&self) -> u64 {
         let state = self.state.lock().expect("token budget mutex poisoned");
         self.limit_tokens
@@ -142,6 +151,7 @@ pub struct TokenReservation {
 }
 
 impl TokenReservation {
+    /// Tokens set aside for the call.
     pub fn max_tokens(&self) -> u64 {
         self.max_tokens
     }

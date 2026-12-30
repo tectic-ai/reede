@@ -47,24 +47,39 @@ use std::sync::Mutex;
 /// grants `outbound/<channel>` govern each send exactly like any connector tool
 /// (the `server/tool` convention `CapabilityGateway` splits on).
 pub const TOOL_OUTBOUND_EMAIL: &str = "outbound/email";
+/// Tool id for sending to Slack.
 pub const TOOL_OUTBOUND_SLACK: &str = "outbound/slack";
+/// Tool id for sending to Microsoft Teams.
 pub const TOOL_OUTBOUND_TEAMS: &str = "outbound/teams";
+/// Tool id for sending to WhatsApp.
 pub const TOOL_OUTBOUND_WHATSAPP: &str = "outbound/whatsapp";
+/// Tool id for sending to Threads.
 pub const TOOL_OUTBOUND_THREADS: &str = "outbound/threads";
+/// Tool id for calling a webhook.
 pub const TOOL_OUTBOUND_WEBHOOK: &str = "outbound/webhook";
+/// Tool id for sending to Telegram.
 pub const TOOL_OUTBOUND_TELEGRAM: &str = "outbound/telegram";
+/// Tool id for handing a file to the media intake service.
 pub const TOOL_OUTBOUND_MEDIA_INTAKE: &str = "outbound/media_intake";
+/// Tool id for telling a respondent that their feedback was acted on.
 pub const TOOL_OUTBOUND_RESPONDENT_NOTIFY: &str = "outbound/respondent_notify";
 
 /// The channel an outbound message travels over. Reede-native; the host-side
 /// transports map onto these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum OutboundChannel {
+    /// Email.
     Email,
+    /// Slack.
     Slack,
+    /// Microsoft Teams.
     Teams,
+    /// WhatsApp.
     WhatsApp,
+    /// Threads.
     Threads,
+    /// Telegram.
     Telegram,
     /// The HMAC HITL webhook (`the host runtime`).
     Webhook,
@@ -102,6 +117,7 @@ impl OutboundChannel {
 /// One outbound message to be sent through the audited seam.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutboundMessage {
+    /// The channel to send over.
     pub channel: OutboundChannel,
     /// Host/domain/URL the egress check runs against. Required (non-empty) for
     /// an external channel; ignored for an internal one.
@@ -120,12 +136,43 @@ pub struct OutboundMessage {
 /// receipted. `deduplicated` is true when this was a replay of an
 /// already-sent idempotency key (the receipt is the original one).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct OutboundSend {
+    /// The channel it was sent over.
     pub channel: OutboundChannel,
+    /// The message's de-duplication key.
     pub idempotency_key: String,
+    /// True when this is the stored result of an earlier send.
     pub deduplicated: bool,
+    /// What the transport returned.
     pub tool_response: ToolResponse,
+    /// The receipt of the send.
     pub receipt: ExecutionReceipt,
+}
+
+impl OutboundSend {
+    /// The result of a first send.
+    pub fn new(
+        channel: OutboundChannel,
+        idempotency_key: impl Into<String>,
+        tool_response: ToolResponse,
+        receipt: ExecutionReceipt,
+    ) -> Self {
+        Self {
+            channel,
+            idempotency_key: idempotency_key.into(),
+            deduplicated: Default::default(),
+            tool_response,
+            receipt,
+        }
+    }
+
+    /// Mark it as the stored result of an earlier send, or not.
+    #[must_use]
+    pub fn with_deduplicated(mut self, deduplicated: bool) -> Self {
+        self.deduplicated = deduplicated;
+        self
+    }
 }
 
 /// Result of atomically claiming an outbound idempotency key.
@@ -207,6 +254,7 @@ enum InMemorySendState {
 }
 
 impl InMemorySendRegistry {
+    /// A registry without sends.
     pub fn new() -> Self {
         Self::default()
     }
@@ -331,6 +379,7 @@ impl SendRegistry for InMemorySendRegistry {
 /// calls exactly this.
 #[async_trait]
 pub trait OutboundSeam: Send + Sync {
+    /// Send a message once: check it, dispatch it and record a receipt.
     async fn send(
         &self,
         ctx: &TaskContext,
@@ -341,14 +390,20 @@ pub trait OutboundSeam: Send + Sync {
 /// Reference implementation of [`OutboundSeam`]: policy check (gateway) +
 /// egress check + exactly one idempotent receipt, in that order. Binds the four
 /// collaborators; a host-side adapter binds their durable equivalents.
+#[non_exhaustive]
 pub struct AuditedSendSeam<'a> {
+    /// Makes the transport call.
     pub gateway: &'a dyn Gateway,
+    /// Signs the receipt.
     pub signer: &'a dyn ReceiptSigner,
+    /// Stores the receipt.
     pub receipts: &'a dyn ReceiptStore,
+    /// Remembers which keys were already sent.
     pub registry: &'a dyn SendRegistry,
 }
 
 impl<'a> AuditedSendSeam<'a> {
+    /// Build the seam from its four parts.
     pub fn new(
         gateway: &'a dyn Gateway,
         signer: &'a dyn ReceiptSigner,

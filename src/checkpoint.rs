@@ -28,6 +28,7 @@ use crate::keys::{KeySet, ReceiptKey};
 use crate::receipt::ExecutionReceipt;
 use crate::verification::{verify_export_keys, VerificationPolicy, VerificationReport};
 
+/// Name of the checkpoint format; the domain its signature is separated by.
 pub const CHECKPOINT_DOMAIN: &str = "reede.checkpoint.v1";
 const MESSAGE_TAG: &[u8] = b"reede-checkpoint-v1";
 
@@ -38,8 +39,11 @@ const MESSAGE_TAG: &[u8] = b"reede-checkpoint-v1";
 pub struct Checkpoint {
     /// The receipts' `tenant_id`.
     pub chain_key: String,
+    /// First sequence number covered.
     pub from_seq: u64,
+    /// Last sequence number covered, inclusive.
     pub to_seq: u64,
+    /// Number of receipts covered.
     pub leaf_count: u64,
     /// Hex.
     pub merkle_root: String,
@@ -61,6 +65,7 @@ pub struct Checkpoint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TokenAtCheckpoint {
+    /// The receipt had no token.
     None,
     /// Lowercase hex SHA-256 of the decoded token.
     Sha256(String),
@@ -71,11 +76,13 @@ pub enum TokenAtCheckpoint {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointInclusion {
+    /// The receipt's `sequence_no`.
     pub sequence_no: u64,
     /// Zero-based position in the checkpoint's range.
     pub index: usize,
     /// Hex sibling hashes, leaf to root.
     pub siblings: Vec<String>,
+    /// The token the receipt had at that time.
     pub token: TokenAtCheckpoint,
 }
 
@@ -83,7 +90,9 @@ pub struct CheckpointInclusion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointProof {
+    /// The signed checkpoint.
     pub checkpoint: Checkpoint,
+    /// Inclusion paths of the receipts being shown.
     pub inclusion: Vec<CheckpointInclusion>,
 }
 
@@ -114,13 +123,17 @@ pub enum TokenCoverage {
     Missing,
 }
 
+/// One checkpoint that covers a receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
 pub struct CoveredBy {
     /// [`Checkpoint::hash`], hex.
     pub checkpoint: String,
+    /// How the receipt's token compares with the one at the checkpoint.
     pub token: TokenCoverage,
 }
 
+/// Whether a receipt is covered by a checkpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Coverage {
@@ -130,8 +143,11 @@ pub enum Coverage {
     NotYetCheckpointed,
 }
 
+/// A verified export together with its checkpoint coverage.
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct CheckpointedReport {
+    /// The result of verifying the receipts themselves.
     pub export: VerificationReport,
     /// One entry per receipt, in chain order.
     pub coverage: Vec<(u64, Coverage)>,

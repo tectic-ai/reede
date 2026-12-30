@@ -28,13 +28,10 @@ async fn test_emitted_receipt_tamper_detection() {
     let receipt_store = InMemoryReceiptStore::new();
 
     let mut task = Task::new(Uuid::new_v4(), "tenant-tamper", "spec-1", 50.0);
-    let policy = DerivedPolicy {
-        agent_id: "agent-tamper".to_string(),
-        budget_ceiling_eur: 50.0,
-        hitl_above_credits: 10,
-        egress_allowlist: vec![],
-        resource_grants: vec![],
-    };
+    let policy = DerivedPolicy::default()
+        .with_agent_id("agent-tamper")
+        .with_budget_ceiling_eur(50.0)
+        .with_hitl_above_credits(10);
 
     // The work really runs inside the sandbox lifecycle, so the receipt below
     // describes an executed task rather than a hand-built struct.

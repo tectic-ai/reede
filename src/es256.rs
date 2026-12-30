@@ -50,6 +50,7 @@ pub struct InMemoryEs256Signer {
 }
 
 impl InMemoryEs256Signer {
+    /// Sign with an existing P-256 key.
     pub fn new(key: SigningKey) -> Self {
         Self { key }
     }
@@ -61,6 +62,7 @@ impl InMemoryEs256Signer {
             .map_err(|_| "not a valid P-256 scalar".to_string())
     }
 
+    /// Sign with a new random key.
     pub fn generate_random() -> Self {
         Self::new(SigningKey::random(&mut rand::thread_rng()))
     }

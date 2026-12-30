@@ -3,7 +3,7 @@
 //!
 //! Every node is one of [`Kind`]. A trace root is always a `Run`. What else becomes a `Run`, a
 //! `Step`, a `Model` call or a `Tool` call is decided per framework from the spans' own
-//! attributes (see [`classify`]); everything that is none of these (middleware wrappers, stream
+//! attributes (see `classify`); everything that is none of these (middleware wrappers, stream
 //! chunks, processors) is `Internal`: it is removed from the tree, its children move up to the
 //! nearest kept ancestor, and its name and attributes are kept on that ancestor under
 //! `internal`. Nothing a span carried is dropped: attributes the mapping does not read stay in

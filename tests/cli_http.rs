@@ -528,13 +528,15 @@ fn tasks_with_an_id_prints_the_task_as_json() {
 fn lease_lists_every_lease_with_its_standing() {
     let task_id = Uuid::new_v4();
     let now = Utc::now();
-    let lease = |secret_ref: &str, revoked: bool, expires_in_min: i64| CredentialLease {
-        id: LeaseId(Uuid::new_v4()),
-        task_id,
-        secret_ref: secret_ref.to_owned(),
-        issued_at: now - chrono::Duration::minutes(30),
-        expires_at: now + chrono::Duration::minutes(expires_in_min),
-        revoked,
+    let lease = |secret_ref: &str, revoked: bool, expires_in_min: i64| {
+        CredentialLease::new(
+            LeaseId(Uuid::new_v4()),
+            task_id,
+            secret_ref,
+            now - chrono::Duration::minutes(30),
+            now + chrono::Duration::minutes(expires_in_min),
+        )
+        .with_revoked(revoked)
     };
     let leases = vec![
         lease("mcp:gmail", false, -5),

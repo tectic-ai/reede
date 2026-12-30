@@ -14,26 +14,40 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
+/// What an export must satisfy besides being authentic. The default asks for nothing more.
 #[derive(Debug, Default)]
 pub struct VerificationPolicy<'a> {
+    /// The tenant every receipt must belong to.
     pub expected_tenant: Option<&'a str>,
+    /// The `content_hash` the last receipt must have, from a trusted source.
     pub expected_head: Option<&'a str>,
+    /// The number of receipts expected, from a trusted source.
     pub expected_count: Option<usize>,
+    /// Whether the first receipt must be the start of the chain.
     pub require_genesis: bool,
 }
 
+/// The result of verifying an export.
 #[derive(Debug, Serialize)]
+#[non_exhaustive]
 pub struct VerificationReport {
+    /// Schema marker of the report.
     pub schema: &'static str,
+    /// True when every signature and content hash is valid.
     pub authentic: bool,
+    /// True when every receipt links to the one before.
     pub chain_verified: bool,
     /// True only when every receipt is reede-v2, so `sequence_no` is covered by the signature.
     pub sequence_authenticated: bool,
+    /// Number of receipts checked.
     pub receipt_count: usize,
+    /// The tenant they belong to.
     pub tenant_id: String,
+    /// `content_hash` of the last one.
     pub head: String,
+    /// Whether the export was shown to be complete, given the expected head or count.
     pub completeness: &'static str,
-    /// `absent`, `present_not_validated`, or (after [`apply_timestamp_validation`]) `validated`,
+    /// `absent`, `present_not_validated`, or (after `apply_timestamp_validation`) `validated`,
     /// `partial` or `invalid`.
     pub timestamp: &'static str,
     /// Why the timestamp tier is `invalid` or `partial`; never affects `authentic`.
@@ -85,6 +99,7 @@ fn refused(reason: &str) -> ReedeError {
     }
 }
 
+/// Verify an export signed with one Ed25519 key.
 pub fn verify_export(
     chain: &[ExecutionReceipt],
     key: &VerifyingKey,

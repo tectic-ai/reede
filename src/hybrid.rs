@@ -18,27 +18,35 @@ use ed25519_dalek::VerifyingKey;
 use ed25519_dalek::{Signature, Signer, SigningKey};
 use sha2::{Digest, Sha256, Sha512};
 
+/// Name of the algorithm.
 pub const HYBRID_ALG: &str = "ed25519+ml-dsa-65";
 /// Prefix of a hybrid key id; the full hex SHA-256 of the composite public key follows.
 pub const HYBRID_ID_PREFIX: &str = "ed25519+ml-dsa-65:";
 
 const MLDSA_PUBLIC_LEN: usize = 1952;
 const MLDSA_SIG_LEN: usize = 3309;
+/// Length of a public key in bytes.
 pub const HYBRID_PUBLIC_LEN: usize = MLDSA_PUBLIC_LEN + 32;
+/// Length of a signature in bytes.
 pub const HYBRID_SIG_LEN: usize = MLDSA_SIG_LEN + 64;
 
 const PREFIX: &[u8] = b"CompositeAlgorithmSignatures2025";
 const LABEL: &[u8] = b"COMPSIG-MLDSA65-Ed25519-SHA512";
 
+/// Why a hybrid key or signature was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum HybridError {
+    /// This build cannot use the algorithm; it needs the `hybrid` feature.
     #[error("unsupported algorithm ed25519+ml-dsa-65: this build lacks the `hybrid` feature")]
     UnsupportedAlgorithm,
+    /// The key bytes are malformed.
     #[error("not a valid ed25519+ml-dsa-65 key")]
     InvalidKey,
     /// Any verification failure. Which half failed is deliberately not reported.
     #[error("invalid ed25519+ml-dsa-65 signature")]
     InvalidSignature,
+    /// Signing failed.
     #[error("ed25519+ml-dsa-65 signing failed")]
     SigningFailed,
 }
@@ -51,6 +59,7 @@ pub struct HybridPublicKey {
 }
 
 impl HybridPublicKey {
+    /// Parse a public key from its bytes.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, HybridError> {
         if bytes.len() != HYBRID_PUBLIC_LEN {
             return Err(HybridError::InvalidKey);
@@ -63,10 +72,12 @@ impl HybridPublicKey {
         })
     }
 
+    /// The key's bytes.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
+    /// The id that receipts and checkpoints name this key by.
     pub fn key_id(&self) -> String {
         format!("{HYBRID_ID_PREFIX}{}", hex::encode(self.fingerprint()))
     }
@@ -177,6 +188,7 @@ pub struct HybridSigner {
 }
 
 impl HybridSigner {
+    /// Build a signer from the secret seeds of both keys.
     #[cfg(feature = "hybrid")]
     pub fn from_seeds(mldsa_seed: &[u8; 32], ed25519_seed: &[u8; 32]) -> Result<Self, HybridError> {
         use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair, ML_DSA_65_SIGNING};
@@ -195,11 +207,13 @@ impl HybridSigner {
         })
     }
 
+    /// Always fails: this build lacks the `hybrid` feature.
     #[cfg(not(feature = "hybrid"))]
     pub fn from_seeds(_: &[u8; 32], _: &[u8; 32]) -> Result<Self, HybridError> {
         Err(HybridError::UnsupportedAlgorithm)
     }
 
+    /// The public key that verifies this signer's signatures.
     pub fn public_key(&self) -> &HybridPublicKey {
         &self.public
     }

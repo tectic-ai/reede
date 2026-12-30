@@ -28,19 +28,33 @@ pub const REEDE_V1_FORMAT: &str = "reede-v1";
 pub const REEDE_V2_FORMAT: &str = "reede-v2";
 const MAX_RECEIPT_APPEND_ATTEMPTS: usize = 16;
 
+/// The signed record of one step. Each receipt names the hash of the one before it, so a change or
+/// a gap in the chain shows.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ExecutionReceipt {
+    /// The task the receipt is about.
     pub task_id: Uuid,
+    /// The tenant whose chain it belongs to.
     pub tenant_id: String,
+    /// Position in the chain.
     pub sequence_no: u64,
+    /// Credits spent.
     pub credits_spent: i64,
+    /// Tokens used.
     pub tokens_used: u32,
+    /// Credits that were reserved.
     pub reservation_credits: i64,
+    /// Hash of the receipt's fields, hex. This is what is signed.
     pub content_hash: String,
+    /// `content_hash` of the receipt before; `None` for the first one.
     pub prev_hash: Option<String>,
+    /// Signature over the content hash, hex.
     pub signature: String,
+    /// Trusted timestamp token, base64. Neither hashed nor signed, so it can be added later.
     pub tsa_token: Option<String>,
+    /// When the receipt was made, by the writer's clock.
     pub timestamp: DateTime<Utc>,
+    /// What happened, as text or JSON.
     pub payload_summary: String,
     /// Receipt format marker. `"reede-v1"` means the 7-field injective encoding,
     /// `"reede-v2"` the 11-field one; absent/other values mean the verifier cannot
@@ -127,17 +141,25 @@ pub fn signer_key_id(signer: &dyn ReceiptSigner) -> Option<String> {
     signer.key_id()
 }
 
+/// A receipt for a decision, with what the decision was based on.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AuthorizationReceipt {
+    /// The signed receipt.
     pub execution: ExecutionReceipt,
+    /// The credential lease involved, if any.
     pub lease_id: Option<String>,
+    /// Names the policy that applied.
     pub policy_ref: String,
+    /// What was decided and why. Not covered by the signature.
     pub decision_context: String,
 }
 
+/// Signs receipts.
 #[async_trait]
 pub trait ReceiptSigner: Send + Sync {
+    /// Sign `payload`.
     fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, ReedeError>;
+    /// Whether `signature` is this signer's signature over `payload`.
     fn verify(&self, payload: &[u8], signature: &[u8]) -> Result<bool, ReedeError>;
 
     /// The Ed25519 public key that verifies this signer's signatures, when the signer can name
@@ -169,15 +191,18 @@ pub trait ReceiptSigner: Send + Sync {
     }
 }
 
+/// An Ed25519 [`ReceiptSigner`] whose key is held in memory.
 pub struct InMemoryReceiptSigner {
     signing_key: SigningKey,
 }
 
 impl InMemoryReceiptSigner {
+    /// Sign with an existing key.
     pub fn new(signing_key: SigningKey) -> Self {
         Self { signing_key }
     }
 
+    /// Sign with a new random key.
     pub fn generate_random() -> Self {
         use rand::RngCore;
         let mut bytes = [0u8; 32];
@@ -186,6 +211,7 @@ impl InMemoryReceiptSigner {
         Self { signing_key }
     }
 
+    /// The public key that verifies the signatures.
     pub fn verifying_key(&self) -> VerifyingKey {
         self.signing_key.verifying_key()
     }
@@ -217,19 +243,26 @@ impl ReceiptSigner for InMemoryReceiptSigner {
     }
 }
 
+/// Keeps each tenant's receipt chain.
 #[async_trait]
 pub trait ReceiptStore: Send + Sync {
+    /// Add a receipt to the end of its chain. Fails when it does not continue the chain.
     async fn append(&self, receipt: ExecutionReceipt) -> Result<(), ReedeError>;
+    /// A tenant's whole chain, oldest receipt first.
     async fn chain(&self, tenant_id: &str) -> Result<Vec<ExecutionReceipt>, ReedeError>;
+    /// `content_hash` of the last receipt; `None` for an empty chain.
     async fn latest_hash(&self, tenant_id: &str) -> Result<Option<String>, ReedeError>;
+    /// `sequence_no` of the last receipt; 0 for an empty chain.
     async fn latest_sequence(&self, tenant_id: &str) -> Result<u64, ReedeError>;
 }
 
+/// A [`ReceiptStore`] that keeps chains in memory.
 pub struct InMemoryReceiptStore {
     chains: Mutex<HashMap<String, Vec<ExecutionReceipt>>>,
 }
 
 impl InMemoryReceiptStore {
+    /// A store without receipts.
     pub fn new() -> Self {
         Self {
             chains: Mutex::new(HashMap::new()),
@@ -309,6 +342,7 @@ impl ReceiptStore for InMemoryReceiptStore {
 /// unreachable authority is `None`, per the fail-open timestamping contract.
 #[async_trait]
 pub trait ReceiptTimestamper: Send + Sync {
+    /// Get a token for this hex `content_hash`, or `None` when there is none.
     async fn stamp(&self, content_hash: &str) -> Option<String>;
 }
 
@@ -626,6 +660,7 @@ pub fn verify_receipt_signature_with(
 /// receipt may still lack a trusted timestamp. This tier records that state so a
 /// pending receipt is never silently presented as fully qualified evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum TimestampTier {
     /// No TSA token attached: signed but not timestamped. Fail-open pending state.
     Pending,
@@ -657,6 +692,7 @@ impl TimestampTier {
 ///   downgrades the combined verdict so pending evidence is visibly distinct from
 ///   fully qualified evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ReceiptVerdict {
     /// Tier 1 passed: the receipt is authentic (hash + signature).
     pub authentic: bool,

@@ -2,8 +2,11 @@ use crate::policy::DerivedPolicy;
 use std::net::IpAddr;
 use uuid::Uuid;
 
+/// Decides which network destinations a run may contact.
 pub trait EgressPolicy: Send + Sync {
+    /// Whether `destination` (host, `host:port` or URL) may be contacted.
     fn is_allowed(&self, destination: &str) -> bool;
+    /// Destinations that are refused even when an allowlist entry matches.
     fn blocked_domains(&self) -> &[String];
 
     /// Host-only entries permit HTTPS. Other ports need an explicit `host:port` entry.
@@ -12,12 +15,14 @@ pub trait EgressPolicy: Send + Sync {
     }
 }
 
+/// An [`EgressPolicy`] that denies everything not on its list.
 pub struct AllowlistEgress {
     allowlist: Vec<String>,
     blocked_domains: Vec<String>,
 }
 
 impl AllowlistEgress {
+    /// Allow the listed hosts. An empty list denies everything.
     pub fn new(allowlist: Vec<String>) -> Self {
         Self {
             allowlist,
@@ -30,6 +35,7 @@ impl AllowlistEgress {
         }
     }
 
+    /// Use the egress allowlist of a derived policy.
     pub fn from_policy(policy: &DerivedPolicy) -> Self {
         Self::new(policy.egress_allowlist.clone())
     }
@@ -142,6 +148,7 @@ impl EgressPolicy for AllowlistEgress {
 /// any audit built on it) distinguish a filtered HTTP CONNECT from a DNS lookup
 /// or a raw-socket attempt that arrived at the proxy without a CONNECT verb.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EgressAttemptKind {
     /// An HTTP/HTTPS `CONNECT` presented to the Reede egress proxy.
     Connect,
@@ -153,13 +160,33 @@ pub enum EgressAttemptKind {
 
 /// One denied egress attempt, handed to the [`FlagToHuman`] hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeniedEgress {
+    /// The task whose sandbox tried, when the proxy knows it.
     pub task_id: Option<Uuid>,
+    /// Which layer caught the attempt.
     pub kind: EgressAttemptKind,
     /// The destination the sandbox tried to reach (host, host:port, or IP).
     pub destination: String,
     /// Why it was denied (not on allowlist, blocked domain, direct-IP bypass…).
     pub reason: String,
+}
+
+impl DeniedEgress {
+    /// Describe one denied attempt, for example to test a [`FlagToHuman`] hook.
+    pub fn new(
+        task_id: Option<Uuid>,
+        kind: EgressAttemptKind,
+        destination: impl Into<String>,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self {
+            task_id,
+            kind,
+            destination: destination.into(),
+            reason: reason.into(),
+        }
+    }
 }
 
 /// Hook fired whenever the egress wall denies an attempt.
@@ -170,6 +197,7 @@ pub struct DeniedEgress {
 /// attempt. Implementations must be cheap and non-blocking — they run on the
 /// proxy's accept path.
 pub trait FlagToHuman: Send + Sync {
+    /// Called once for each denied attempt.
     fn on_denied(&self, event: &DeniedEgress);
 }
 

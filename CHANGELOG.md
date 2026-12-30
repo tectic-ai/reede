@@ -2,6 +2,38 @@
 
 All notable changes to the `reede` crate.
 
+## 0.11.0 - 2026-12-30
+
+### Changed
+
+- **Breaking:** the feedback modules moved to the [weeger](https://crates.io/crates/weeger) crate
+  (0.2): signals, reducers, lessons, golden cases, memory hygiene and the modules around them.
+  Change `reede::signal` to `weeger::signal`, and so on. Reede now covers limits and receipts only.
+- `TOOL_APPLY_LESSON_DELTA` and its legacy id are in `reede::policy`.
+- **Breaking:** `ReedeError`, `OutboundChannel`, `ReceiptKey` and other enums that will grow are
+  `#[non_exhaustive]`: a `match` on them needs a `_` arm. `Decision`, `SendClaim`, `TaskState` and
+  `KeyStatus` stay exhaustive, so a new case in them can never be missed.
+- **Breaking:** types that Reede returns, such as `VerificationReport` and `Outcome`, are
+  `#[non_exhaustive]`: read their fields, do not build them. `DeniedEgress::new` is there for tests.
+- **Breaking:** the types callers build are `#[non_exhaustive]` too, so later releases can add fields.
+  Build them with `new` and the `with_…` methods:
+  `ToolResponse::new(output).with_duration_ms(12)`, `DerivedPolicy::default().with_agent_id("a")`.
+  This covers the gateway types, `DerivedPolicy`, `CheckRequest`, `Task`, `Session`, the spec
+  sections, `SandboxCommand`, `ProxyGatedConfig`, `KeyEntry`, `CredentialLease` and `OutboundSend`.
+  The receipt, key document, anchor and checkpoint types are fixed formats and stay as they are.
+- `cli`, `host`, `ingest` and `sandbox_cli` are internals of the binaries. They are hidden from the
+  documentation and may change in any release.
+
+### Added
+
+- Every public item is documented, and CI fails when one is not.
+- CI compares the public API with the last release on crates.io (`cargo semver-checks`) and fails
+  when a change needs a larger version step than the one made.
+
+### Removed
+
+- The deprecated `reede::frogen` alias.
+
 ## 0.10.0 - 2026-12-30
 
 ### Added

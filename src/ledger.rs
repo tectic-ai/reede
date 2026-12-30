@@ -6,21 +6,32 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+/// Identifies one reservation.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct ReservationId(pub Uuid);
 
+/// Credits set aside for a task.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ReservationRecord {
+    /// Id of the reservation.
     pub id: ReservationId,
+    /// The task it is for.
     pub task_id: Uuid,
+    /// The tenant whose balance it came from.
     pub tenant_id: String,
+    /// Credits set aside.
     pub amount: i64,
+    /// When it was made.
     pub created_at: Instant,
+    /// True once it was deducted, released or recovered.
     pub settled: bool,
 }
 
+/// Holds each tenant's credits and reserves them before work starts.
 #[async_trait]
 pub trait Ledger: Send + Sync {
+    /// Set credits aside for a task. Fails when the balance is too low.
     async fn reserve(
         &self,
         task_id: Uuid,
@@ -28,12 +39,18 @@ pub trait Ledger: Send + Sync {
         amount: i64,
     ) -> Result<ReservationId, ReedeError>;
 
+    /// Settle a reservation with what was used. The difference goes back to the balance, or is
+    /// taken from it on an overrun.
     async fn deduct(&self, reservation: ReservationId, actual: i64) -> Result<(), ReedeError>;
 
+    /// Cancel a reservation and return all its credits.
     async fn release(&self, reservation: ReservationId) -> Result<(), ReedeError>;
 
+    /// Credits available to a tenant, without what is reserved.
     async fn balance(&self, tenant_id: &str) -> Result<i64, ReedeError>;
 
+    /// Release reservations at least `older_than` old that were never settled, and return their
+    /// ids.
     async fn recover_stranded(
         &self,
         older_than: Duration,
@@ -47,6 +64,7 @@ pub struct InMemoryLedger {
 }
 
 impl InMemoryLedger {
+    /// A ledger in which every tenant has a balance of 0.
     pub fn new() -> Self {
         Self {
             balances: Mutex::new(HashMap::new()),
@@ -54,6 +72,7 @@ impl InMemoryLedger {
         }
     }
 
+    /// Set a tenant's balance.
     pub fn set_balance(&self, tenant_id: &str, balance: i64) {
         let mut balances = self.balances.lock().unwrap();
         balances.insert(tenant_id.to_string(), balance);

@@ -7,27 +7,66 @@ use std::sync::Mutex;
 use std::time::Duration;
 use uuid::Uuid;
 
+/// Identifies one lease.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct LeaseId(pub Uuid);
 
+/// Time-limited permission for one task to use one secret. Holds a reference, never the secret.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct CredentialLease {
+    /// Id of the lease.
     pub id: LeaseId,
+    /// The task it was issued to.
     pub task_id: Uuid,
+    /// Reference to the secret.
     pub secret_ref: String,
+    /// When it was issued.
     pub issued_at: DateTime<Utc>,
+    /// When it stops being valid.
     pub expires_at: DateTime<Utc>,
+    /// Whether it was withdrawn early.
     pub revoked: bool,
 }
 
 impl CredentialLease {
+    /// A lease that has not been revoked.
+    pub fn new(
+        id: LeaseId,
+        task_id: Uuid,
+        secret_ref: impl Into<String>,
+        issued_at: DateTime<Utc>,
+        expires_at: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id,
+            task_id,
+            secret_ref: secret_ref.into(),
+            issued_at,
+            expires_at,
+            revoked: Default::default(),
+        }
+    }
+
+    /// Mark the lease as revoked or not.
+    #[must_use]
+    pub fn with_revoked(mut self, revoked: bool) -> Self {
+        self.revoked = revoked;
+        self
+    }
+}
+
+impl CredentialLease {
+    /// True while the lease is neither revoked nor expired.
     pub fn is_active(&self) -> bool {
         !self.revoked && Utc::now() < self.expires_at
     }
 }
 
+/// Issues, checks and revokes credential leases.
 #[async_trait]
 pub trait LeaseManager: Send + Sync {
+    /// Issue a lease that lasts for `ttl`.
     async fn issue(
         &self,
         task_id: Uuid,
@@ -35,18 +74,23 @@ pub trait LeaseManager: Send + Sync {
         ttl: Duration,
     ) -> Result<CredentialLease, ReedeError>;
 
+    /// Return the lease if it is valid; an unknown, expired or revoked lease is an error.
     async fn check(&self, lease_id: LeaseId) -> Result<CredentialLease, ReedeError>;
 
+    /// Revoke one lease.
     async fn revoke(&self, lease_id: LeaseId) -> Result<(), ReedeError>;
 
+    /// Revoke every lease of a task and return how many were revoked.
     async fn revoke_all_for_task(&self, task_id: Uuid) -> Result<u32, ReedeError>;
 }
 
+/// A [`LeaseManager`] that keeps leases in memory.
 pub struct InMemoryLeaseManager {
     leases: Mutex<HashMap<LeaseId, CredentialLease>>,
 }
 
 impl InMemoryLeaseManager {
+    /// A manager without leases.
     pub fn new() -> Self {
         Self {
             leases: Mutex::new(HashMap::new()),

@@ -3,17 +3,25 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// State of a task.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TaskState {
+    /// Created, not started.
     Pending,
+    /// In progress.
     Running,
+    /// Work is done, the result is being recorded.
     Completing,
+    /// Ended well.
     Succeeded,
+    /// Ended with an error.
     Failed,
+    /// Stopped from outside.
     Killed,
 }
 
 impl TaskState {
+    /// True for the three end states.
     pub fn is_terminal(&self) -> bool {
         matches!(
             self,
@@ -21,6 +29,7 @@ impl TaskState {
         )
     }
 
+    /// Whether a task in this state may move to `next`. The same state is always allowed.
     pub fn can_transition_to(&self, next: TaskState) -> bool {
         if self == &next {
             return true;
@@ -40,14 +49,20 @@ impl TaskState {
     }
 }
 
+/// What a task may spend and has spent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct BudgetEnvelope {
+    /// Most the task may spend, in euros.
     pub ceiling_eur: f64,
+    /// Credits set aside.
     pub reserved_credits: i64,
+    /// Credits spent.
     pub spent_credits: i64,
 }
 
 impl BudgetEnvelope {
+    /// An envelope with this ceiling and nothing spent.
     pub fn new(ceiling_eur: f64) -> Self {
         Self {
             ceiling_eur,
@@ -57,15 +72,25 @@ impl BudgetEnvelope {
     }
 }
 
+/// One run of an agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct Task {
+    /// Id of the task.
     pub id: Uuid,
+    /// The session it belongs to.
     pub session_id: Uuid,
+    /// The tenant it belongs to.
     pub tenant_id: String,
+    /// Id of the agent's spec.
     pub agent_spec_id: String,
+    /// Current state.
     pub state: TaskState,
+    /// Its budget.
     pub budget_envelope: BudgetEnvelope,
+    /// Credential lease it holds, if any.
     pub lease_id: Option<String>,
+    /// `content_hash` of its last receipt, if any.
     pub receipt_chain_head: Option<String>,
     /// durable subject identity this run's artifact will carry, when the
     /// producing vertical has minted one. `None` for runs that do not yet carry a
@@ -80,8 +105,11 @@ pub struct Task {
     /// persisted rows readable.
     #[serde(default)]
     pub reservation_id: Option<String>,
+    /// When it was created.
     pub created_at: DateTime<Utc>,
+    /// When it started running.
     pub started_at: Option<DateTime<Utc>>,
+    /// When it reached an end state.
     pub finished_at: Option<DateTime<Utc>>,
     /// When a cancel of this task was first requested. A request is not a state: `state` is
     /// written only by the run's own lifecycle and records how it ended, so a run cancelled after
@@ -92,6 +120,7 @@ pub struct Task {
 }
 
 impl Task {
+    /// A new pending task.
     pub fn new(
         session_id: Uuid,
         tenant_id: impl Into<String>,
@@ -116,6 +145,7 @@ impl Task {
         }
     }
 
+    /// Move to `next` and set the matching time. A move that is not allowed is an error.
     pub fn transition_to(&mut self, next: TaskState) -> Result<(), ReedeError> {
         if !self.state.can_transition_to(next) {
             return Err(ReedeError::TaskStateViolation {
@@ -143,18 +173,24 @@ use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// Keeps tasks.
 #[async_trait]
 pub trait TaskStore: Send + Sync {
+    /// Store a task, replacing an earlier copy.
     async fn save(&self, task: &Task) -> Result<(), ReedeError>;
+    /// Look up a task.
     async fn get(&self, id: Uuid) -> Result<Option<Task>, ReedeError>;
+    /// Move a stored task to another state.
     async fn update_state(&self, id: Uuid, state: TaskState) -> Result<(), ReedeError>;
 }
 
+/// A [`TaskStore`] that keeps tasks in memory.
 pub struct InMemoryTaskStore {
     tasks: Mutex<HashMap<Uuid, Task>>,
 }
 
 impl InMemoryTaskStore {
+    /// A store without tasks.
     pub fn new() -> Self {
         Self {
             tasks: Mutex::new(HashMap::new()),

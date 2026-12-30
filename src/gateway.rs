@@ -5,13 +5,21 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+/// The run on whose behalf a call is made, with the limits that apply to it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TaskContext {
+    /// The task making the call.
     pub task_id: Uuid,
+    /// The tenant the task belongs to.
     pub tenant_id: String,
+    /// Id of the agent's spec.
     pub agent_spec_id: String,
+    /// Limits of this run.
     pub policy: DerivedPolicy,
+    /// Credential lease the run holds, if any.
     pub lease_id: Option<String>,
+    /// `content_hash` of the last receipt in the tenant's chain, if known.
     pub receipt_chain_head: Option<String>,
     /// Whether the observed dispatch may persist (redacted) prompt/response
     /// content for this task. Carried on the context rather than assumed:
@@ -27,29 +35,122 @@ pub struct TaskContext {
     pub token_budget: Option<std::sync::Arc<crate::token_budget::TokenBudget>>,
 }
 
+impl TaskContext {
+    /// A run with no lease, no token ceiling and content capture off.
+    pub fn new(
+        task_id: Uuid,
+        tenant_id: impl Into<String>,
+        agent_spec_id: impl Into<String>,
+        policy: DerivedPolicy,
+    ) -> Self {
+        Self {
+            task_id,
+            tenant_id: tenant_id.into(),
+            agent_spec_id: agent_spec_id.into(),
+            policy,
+            lease_id: Default::default(),
+            receipt_chain_head: Default::default(),
+            capture_content: Default::default(),
+            token_budget: Default::default(),
+        }
+    }
+
+    /// Set the credential lease the run holds.
+    #[must_use]
+    pub fn with_lease_id(mut self, lease_id: impl Into<Option<String>>) -> Self {
+        self.lease_id = lease_id.into();
+        self
+    }
+
+    /// Set the head of the receipt chain.
+    #[must_use]
+    pub fn with_receipt_chain_head(
+        mut self,
+        receipt_chain_head: impl Into<Option<String>>,
+    ) -> Self {
+        self.receipt_chain_head = receipt_chain_head.into();
+        self
+    }
+
+    /// Allow or forbid storing prompts and answers.
+    #[must_use]
+    pub fn with_capture_content(mut self, capture_content: bool) -> Self {
+        self.capture_content = capture_content;
+        self
+    }
+
+    /// Limit the tokens the run may use.
+    #[must_use]
+    pub fn with_token_budget(
+        mut self,
+        token_budget: impl Into<Option<std::sync::Arc<crate::token_budget::TokenBudget>>>,
+    ) -> Self {
+        self.token_budget = token_budget.into();
+        self
+    }
+}
+
 /// A tool the model may call -- reede-native, with its JSON schema carried as
 /// a `serde_json::Value` so reede depends on nothing host-side. The the host application
 /// impl maps this to/from `mcp_core::types::Tool`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ToolSpec {
+    /// Name the model calls the tool by.
     pub name: String,
+    /// Description shown to the model.
     pub description: String,
+    /// JSON Schema of the arguments.
     pub input_schema: Value,
+}
+
+impl ToolSpec {
+    /// Describe a tool.
+    pub fn new(
+        name: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Value,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            input_schema,
+        }
+    }
 }
 
 /// A tool call the model emitted (or an assistant history turn replays) --
 /// reede-native. The the host application impl maps this to/from
 /// `the host application::messages::ToolCall`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ToolCall {
+    /// Id that links the tool's result back to this call.
     pub id: String,
+    /// Name of the tool.
     pub name: String,
+    /// Arguments, as the model produced them.
     pub arguments: Value,
 }
 
+impl ToolCall {
+    /// Describe a call.
+    pub fn new(id: impl Into<String>, name: impl Into<String>, arguments: Value) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            arguments,
+        }
+    }
+}
+
+/// One message of a model conversation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ModelMessage {
+    /// Who the message is from: `system`, `user`, `assistant` or `tool`.
     pub role: String,
+    /// Text of the message.
     pub content: String,
     /// Set on a `role = "tool"` message: the id of the assistant tool call
     /// this message carries the result for. Required for the provider to link
@@ -63,10 +164,41 @@ pub struct ModelMessage {
     pub tool_calls: Vec<ToolCall>,
 }
 
+impl ModelMessage {
+    /// A message without tool calls.
+    pub fn new(role: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: role.into(),
+            content: content.into(),
+            tool_call_id: Default::default(),
+            tool_calls: Default::default(),
+        }
+    }
+
+    /// Name the call this message answers.
+    #[must_use]
+    pub fn with_tool_call_id(mut self, tool_call_id: impl Into<Option<String>>) -> Self {
+        self.tool_call_id = tool_call_id.into();
+        self
+    }
+
+    /// Set the calls this message issued.
+    #[must_use]
+    pub fn with_tool_calls(mut self, tool_calls: Vec<ToolCall>) -> Self {
+        self.tool_calls = tool_calls;
+        self
+    }
+}
+
+/// One call to a model.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ModelRequest {
+    /// Name of the model.
     pub model: String,
+    /// The conversation, oldest message first.
     pub messages: Vec<ModelMessage>,
+    /// Sampling temperature; `None` leaves it to the provider.
     #[serde(default)]
     pub temperature: Option<f32>,
     /// The tools the model is permitted to call this turn. Empty = no tools
@@ -97,12 +229,75 @@ pub struct ModelRequest {
     pub response_schema_name: Option<String>,
 }
 
+impl ModelRequest {
+    /// A plain request for text, without tools.
+    pub fn new(model: impl Into<String>, messages: Vec<ModelMessage>) -> Self {
+        Self {
+            model: model.into(),
+            messages,
+            temperature: Default::default(),
+            tools: Default::default(),
+            max_tokens: Default::default(),
+            response_schema: Default::default(),
+            response_schema_name: Default::default(),
+        }
+    }
+
+    /// Set the sampling temperature.
+    #[must_use]
+    pub fn with_temperature(mut self, temperature: impl Into<Option<f32>>) -> Self {
+        self.temperature = temperature.into();
+        self
+    }
+
+    /// Set the tools the model may call.
+    #[must_use]
+    pub fn with_tools(mut self, tools: Vec<ToolSpec>) -> Self {
+        self.tools = tools;
+        self
+    }
+
+    /// Set the output ceiling.
+    #[must_use]
+    pub fn with_max_tokens(mut self, max_tokens: impl Into<Option<u32>>) -> Self {
+        self.max_tokens = max_tokens.into();
+        self
+    }
+
+    /// Require an answer that satisfies this JSON Schema.
+    #[must_use]
+    pub fn with_response_schema(
+        mut self,
+        response_schema: impl Into<Option<serde_json::Value>>,
+    ) -> Self {
+        self.response_schema = response_schema.into();
+        self
+    }
+
+    /// Name the response schema.
+    #[must_use]
+    pub fn with_response_schema_name(
+        mut self,
+        response_schema_name: impl Into<Option<String>>,
+    ) -> Self {
+        self.response_schema_name = response_schema_name.into();
+        self
+    }
+}
+
+/// What a model answered.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ModelResponse {
+    /// Text of the answer.
     pub content: String,
+    /// Name of the model that answered.
     pub model: String,
+    /// Input tokens used.
     pub tokens_in: u32,
+    /// Output tokens used.
     pub tokens_out: u32,
+    /// How long the call took, in milliseconds.
     pub duration_ms: u64,
     /// The tool calls the model requested. Empty = the model returned text
     /// (a final answer), not a call.
@@ -110,13 +305,87 @@ pub struct ModelResponse {
     pub tool_calls: Vec<ToolCall>,
 }
 
+impl ModelResponse {
+    /// An answer with no tokens or time recorded yet.
+    pub fn new(content: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            content: content.into(),
+            model: model.into(),
+            tokens_in: Default::default(),
+            tokens_out: Default::default(),
+            duration_ms: Default::default(),
+            tool_calls: Default::default(),
+        }
+    }
+
+    /// Set the input tokens used.
+    #[must_use]
+    pub fn with_tokens_in(mut self, tokens_in: u32) -> Self {
+        self.tokens_in = tokens_in;
+        self
+    }
+
+    /// Set the output tokens used.
+    #[must_use]
+    pub fn with_tokens_out(mut self, tokens_out: u32) -> Self {
+        self.tokens_out = tokens_out;
+        self
+    }
+
+    /// Set how long the call took.
+    #[must_use]
+    pub fn with_duration_ms(mut self, duration_ms: u64) -> Self {
+        self.duration_ms = duration_ms;
+        self
+    }
+
+    /// Set the calls the model asked for.
+    #[must_use]
+    pub fn with_tool_calls(mut self, tool_calls: Vec<ToolCall>) -> Self {
+        self.tool_calls = tool_calls;
+        self
+    }
+}
+
+/// What a tool returned.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ToolResponse {
+    /// The tool's output.
     pub output: Value,
+    /// How long the call took, in milliseconds.
     pub duration_ms: u64,
+    /// Hosts the call contacted.
     pub hosts_contacted: Vec<String>,
 }
 
+impl ToolResponse {
+    /// A result with no time or hosts recorded yet.
+    pub fn new(output: Value) -> Self {
+        Self {
+            output,
+            duration_ms: Default::default(),
+            hosts_contacted: Default::default(),
+        }
+    }
+
+    /// Set how long the call took.
+    #[must_use]
+    pub fn with_duration_ms(mut self, duration_ms: u64) -> Self {
+        self.duration_ms = duration_ms;
+        self
+    }
+
+    /// Set the hosts the call contacted.
+    #[must_use]
+    pub fn with_hosts_contacted(mut self, hosts_contacted: Vec<String>) -> Self {
+        self.hosts_contacted = hosts_contacted;
+        self
+    }
+}
+
+/// The one way a run reaches models and tools. An implementation applies the limits in
+/// [`TaskContext`] before each call.
 #[async_trait]
 pub trait Gateway: Send + Sync {
     /// Authorize a tool before a durable outbound claim is acquired.
@@ -131,12 +400,14 @@ pub trait Gateway: Send + Sync {
         }
     }
 
+    /// Call a model.
     async fn call_model(
         &self,
         ctx: &TaskContext,
         req: ModelRequest,
     ) -> Result<ModelResponse, ReedeError>;
 
+    /// Call a tool. `tool` is the qualified name that grants are matched against.
     async fn call_tool(
         &self,
         ctx: &TaskContext,

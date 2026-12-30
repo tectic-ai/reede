@@ -20,8 +20,10 @@ use sha2::{Digest, Sha256};
 
 use crate::receipt::ExecutionReceipt;
 
+/// A SHA-256 digest.
 pub type Hash = [u8; 32];
 
+/// Leaf hash of one receipt, from its hex `content_hash`.
 pub fn leaf_hash(content_hash: &str) -> Hash {
     let mut h = Sha256::new();
     h.update([0x00]);
@@ -236,15 +238,20 @@ pub fn tsa_label(qualified: bool) -> &'static str {
 /// `index` of a `leaf_count`-leaf tree with root `root` (hex); `siblings` are hex, leaf to root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BatchInclusion {
+    /// Number of anchors in the batch.
     pub leaf_count: usize,
+    /// Zero-based position of this anchor among the batch's leaves.
     pub index: usize,
+    /// Merkle root of the batch, hex.
     pub root: String,
+    /// Sibling hashes, hex, leaf to root.
     pub siblings: Vec<String>,
 }
 
 /// Inclusion of one receipt in an anchor's tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Inclusion {
+    /// The receipt's `sequence_no`.
     pub sequence_no: u64,
     /// Zero-based position among the anchor's leaves (receipts `from_seq..=to_seq` in order).
     pub index: usize,
@@ -255,11 +262,17 @@ pub struct Inclusion {
 /// One anchor row: a Merkle root over receipts `from_seq..=to_seq` and its timestamp.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnchorEntry {
+    /// First sequence number covered.
     pub from_seq: u64,
+    /// Last sequence number covered, inclusive.
     pub to_seq: u64,
+    /// Number of receipts covered.
     pub leaf_count: usize,
+    /// Merkle root over those receipts, hex.
     pub merkle_root: String,
+    /// The timestamp authority that was asked.
     pub tsa_url: String,
+    /// Whether the operator claims the authority is qualified. A claim, not a proof.
     pub tsa_qualified: bool,
     /// Base64 RFC 3161 token (or response) whose imprint is [`anchor_digest`] of this anchor;
     /// absent while pending.
@@ -267,6 +280,7 @@ pub struct AnchorEntry {
     pub tsa_token: Option<String>,
     /// `pending`, `anchored` or `failed`.
     pub status: String,
+    /// When the anchor was timestamped; absent while pending.
     #[serde(default)]
     pub anchored_at: Option<String>,
     /// Inclusion proofs for the receipts of the slice this anchor covers.
@@ -280,12 +294,17 @@ pub struct AnchorEntry {
 /// The whole proof: a chain slice, the anchors over it and the signing key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProofDoc {
+    /// Schema marker of the document.
     pub schema: String,
     /// `reported` or `witnessed`.
     pub chain: String,
+    /// The `tenant_id` of the chain the receipts belong to.
     pub chain_key: String,
+    /// The Ed25519 public key that signed the receipts, hex.
     pub pubkey_hex: String,
+    /// The receipts being shown, in chain order.
     pub receipts: Vec<ExecutionReceipt>,
+    /// The anchors over them.
     pub anchors: Vec<AnchorEntry>,
 }
 

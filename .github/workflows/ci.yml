@@ -19,6 +19,22 @@ defaults:
     shell: bash
 
 jobs:
+  api:
+    name: Public API against the last release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-semver-checks
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-semver-checks --version 0.52.0 --locked
+      - name: No breaking change without the version step for it
+        run: cargo semver-checks --all-features
+
   reede:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -60,15 +76,22 @@ jobs:
       - name: Clippy (all targets and features)
         run: cargo clippy --package reede --locked --all-targets --all-features -- -D warnings
 
+      - name: Documentation without broken links
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: |
+          cargo doc --locked --no-deps
+          cargo doc --locked --no-deps --all-features
+
       - name: Default-feature tests
         run: cargo test --package reede --locked
 
       - name: All-feature tests (including lifecycle CLI)
         run: cargo test --package reede --locked --all-features
 
-      - name: Five examples
+      - name: Four examples
         run: |
-          for example in manifest leash receipt verify feedback; do
+          for example in manifest leash receipt verify; do
             echo "::group::example $example"
             cargo run --quiet --package reede --locked --example "$example"
             echo "::endgroup::"

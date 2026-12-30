@@ -189,11 +189,9 @@ impl TestSandbox {
         // egress settings. The optional resolver is a controlled test seam; normal
         // setup leaves the production Tokio resolver in place.
         let hook = Arc::new(RecordingHook::default());
-        let config = ProxyGatedConfig {
-            flag_to_human: hook.clone(),
-            host_resolver,
-            ..ProxyGatedConfig::default()
-        };
+        let mut config = ProxyGatedConfig::default();
+        config.flag_to_human = hook.clone();
+        config.host_resolver = host_resolver;
         let backend = Arc::new(
             GvisorBackend::from_env()
                 .with_egress_mode(EgressMode::ProxyGated(config))
@@ -234,12 +232,7 @@ impl TestSandbox {
 
     /// Run `sh -c <script>` inside the sandbox, returning stdout+stderr merged.
     async fn exec_output(&self, script: &str) -> Result<String, ReedeError> {
-        let cmd = SandboxCommand {
-            program: "sh".to_string(),
-            args: vec!["-c".to_string(), script.to_string()],
-            env: vec![],
-            current_dir: None,
-        };
+        let cmd = SandboxCommand::new("sh").with_args(vec!["-c".to_string(), script.to_string()]);
         let backend = Arc::clone(&self.backend);
         let id = self.id;
         let out = self
@@ -304,13 +297,11 @@ impl Drop for TestSandbox {
 }
 
 fn policy_allowing(hosts: &[&str]) -> DerivedPolicy {
-    DerivedPolicy {
-        agent_id: "spec-adv".to_string(),
-        budget_ceiling_eur: 50.0,
-        hitl_above_credits: 10,
-        egress_allowlist: hosts.iter().map(|h| h.to_string()).collect(),
-        resource_grants: vec![],
-    }
+    DerivedPolicy::default()
+        .with_agent_id("spec-adv")
+        .with_budget_ceiling_eur(50.0)
+        .with_hitl_above_credits(10)
+        .with_egress_allowlist(hosts.iter().map(|h| h.to_string()).collect())
 }
 
 fn which_on_path(bin: &str) -> Option<String> {

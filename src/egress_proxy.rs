@@ -44,11 +44,17 @@ pub const DEFAULT_DNS_UPSTREAM: &str = "1.1.1.1:53";
 /// Per-proxy resource bounds. Each sandbox owns a proxy, so these limits also
 /// bound one sandbox's connection footprint in the shared host process.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ProxyLimits {
+    /// Most connections served at the same time.
     pub max_connections: usize,
+    /// Most bytes read before the request header must be complete.
     pub max_header_bytes: usize,
+    /// Time a client has to send its request header.
     pub header_timeout: Duration,
+    /// Time allowed for connecting to the destination.
     pub connect_timeout: Duration,
+    /// Time a tunnel may stay without traffic.
     pub idle_timeout: Duration,
 }
 
@@ -156,6 +162,7 @@ pub struct SwappableAllowlist {
 }
 
 impl SwappableAllowlist {
+    /// Start with these allowed hosts.
     pub fn new(allow: Vec<String>) -> Self {
         let inner = crate::egress::AllowlistEgress::new(allow);
         Self {
@@ -187,8 +194,10 @@ impl EgressPolicy for SwappableAllowlist {
     }
 }
 
+/// Resolves host names for the proxy, which then checks every address it gets back.
 #[async_trait]
 pub trait HostResolver: Send + Sync {
+    /// The addresses of `host`.
     async fn resolve(&self, host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>>;
 }
 
@@ -214,6 +223,7 @@ pub struct EgressProxy {
 }
 
 impl EgressProxy {
+    /// A proxy that is not tied to a task and refuses the built-in address ranges.
     pub fn new(
         policy: Arc<dyn EgressPolicy>,
         hook: Arc<dyn FlagToHuman>,
@@ -230,6 +240,8 @@ impl EgressProxy {
         .expect("built-in deny CIDRs are valid")
     }
 
+    /// A proxy for one task. `custom_deny_cidrs` adds to the refused address ranges; an invalid
+    /// range is an error.
     pub fn for_task(
         policy: Arc<dyn EgressPolicy>,
         hook: Arc<dyn FlagToHuman>,
@@ -294,6 +306,7 @@ impl EgressProxy {
         })
     }
 
+    /// Replace the default resource limits. Fails when a limit is out of range.
     pub fn with_limits(mut self, limits: ProxyLimits) -> Result<Self, String> {
         limits.validate()?;
         self.limits = limits;

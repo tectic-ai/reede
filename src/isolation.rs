@@ -12,15 +12,55 @@ use std::sync::Arc;
 use std::sync::{Mutex as StdMutex, OnceLock};
 use uuid::Uuid;
 
+/// Identifies one sandbox.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub struct SandboxId(pub Uuid);
 
+/// A command to run inside a sandbox.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SandboxCommand {
+    /// Program to run.
     pub program: String,
+    /// Its arguments.
     pub args: Vec<String>,
+    /// Environment variables to set, as name and value.
     pub env: Vec<(String, String)>,
+    /// Working directory; `None` keeps the sandbox's own.
     pub current_dir: Option<String>,
+}
+
+impl SandboxCommand {
+    /// Run `program` without arguments.
+    pub fn new(program: impl Into<String>) -> Self {
+        Self {
+            program: program.into(),
+            args: Default::default(),
+            env: Default::default(),
+            current_dir: Default::default(),
+        }
+    }
+
+    /// Set the arguments.
+    #[must_use]
+    pub fn with_args(mut self, args: Vec<String>) -> Self {
+        self.args = args;
+        self
+    }
+
+    /// Set the environment variables.
+    #[must_use]
+    pub fn with_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.env = env;
+        self
+    }
+
+    /// Set the working directory.
+    #[must_use]
+    pub fn with_current_dir(mut self, current_dir: impl Into<Option<String>>) -> Self {
+        self.current_dir = current_dir.into();
+        self
+    }
 }
 
 /// Engine program, value-less exec argv, and child-process environment pairs.
@@ -39,8 +79,11 @@ pub type PreparedExec = (String, Vec<String>, Vec<(String, String)>);
 /// compatibility, so production runners used for this API must override it.
 #[derive(Clone, Default)]
 pub struct PrimaryImageLaunch {
+    /// Program to run instead of the image's entrypoint.
     pub program: Option<String>,
+    /// Arguments of the primary process.
     pub args: Vec<String>,
+    /// Environment variables to set, as name and value.
     pub env: Vec<(String, String)>,
 }
 
@@ -66,9 +109,11 @@ pub struct PreparedPrimaryStart {
 }
 
 impl PreparedPrimaryStart {
+    /// The engine program to run.
     pub fn program(&self) -> &str {
         &self.program
     }
+    /// Its arguments.
     pub fn args(&self) -> &[String] {
         &self.args
     }
@@ -82,18 +127,23 @@ enum ContainerLaunch<'a> {
     },
 }
 
+/// Creates, uses and destroys the sandbox a task runs in.
 #[async_trait]
 pub trait IsolationBackend: Send + Sync {
+    /// Name of the backend.
     fn name(&self) -> &'static str;
 
+    /// Create the sandbox for a task, with the limits of `policy`.
     async fn create_sandbox(
         &self,
         task: &Task,
         policy: &DerivedPolicy,
     ) -> Result<SandboxId, ReedeError>;
 
+    /// Destroy a sandbox.
     async fn destroy_sandbox(&self, id: SandboxId) -> Result<(), ReedeError>;
 
+    /// Run a command in a sandbox and wait for its output.
     async fn exec_in_sandbox(
         &self,
         id: SandboxId,
@@ -112,6 +162,7 @@ pub trait IsolationBackend: Send + Sync {
 // GvisorBackend builds (`--runtime=runsc`, container naming, resource limits, the
 // one-sandbox-per-Task mapping) WITHOUT spawning a real process or needing a
 // runsc/docker host. CI therefore stays green with no runsc present.
+/// Runs the external programs a backend needs, so that tests can replace them.
 #[async_trait]
 pub trait CommandRunner: Send + Sync {
     /// Run `program` with `args`, awaiting completion, returning the captured `Output`.
@@ -169,6 +220,7 @@ impl CommandRunner for TokioCommandRunner {
 /// (plan criterion 2) actually rests on. Selecting `NetworkNone` is still valid
 /// and remains the strictest possible setting (an agent that needs no egress).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum EgressMode {
     /// `--network none`: no interfaces, no egress at all (S9 fail-closed).
     NetworkNone,
@@ -184,6 +236,7 @@ pub enum EgressMode {
 /// gateway IP — the one address the sandbox can reach. All egress, including
 /// DNS, is forced through it.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct ProxyGatedConfig {
     /// Class-B prefix the per-task /24 is carved from. Default `172.30`.
     /// Each task gets `<prefix>.<octet>.0/24`, gateway `<prefix>.<octet>.1`.
@@ -280,6 +333,7 @@ impl Default for SandboxLimits {
 /// MCP binaries set theirs with [`GvisorBackend::with_program_prefixes`].
 pub const DEFAULT_PROGRAM_PREFIX: &str = "reede-mcp-";
 
+/// Runs each task in its own gVisor container, through the Docker client.
 pub struct GvisorBackend {
     /// Path to (or name of) the docker client binary. Default `docker`.
     pub docker_path: String,
@@ -1385,6 +1439,7 @@ impl IsolationBackend for PassthroughBackend {
 static ACTIVE_PROXIES: OnceLock<StdMutex<HashMap<Uuid, tokio::task::JoinHandle<()>>>> =
     OnceLock::new();
 
+/// The egress proxies running in this process, by sandbox id.
 pub fn active_proxies() -> &'static StdMutex<HashMap<Uuid, tokio::task::JoinHandle<()>>> {
     ACTIVE_PROXIES.get_or_init(|| StdMutex::new(HashMap::new()))
 }

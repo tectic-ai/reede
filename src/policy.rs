@@ -1,8 +1,20 @@
 use crate::spec::AgentSpec;
 use serde::{Deserialize, Serialize};
 
+/// Qualified gateway tool identifier for applying an approved lesson delta.
+///
+/// Unlike the respondent notify, applying a lesson delta is an internal
+/// behaviour-changing *write*, not an outbound message, so it stays on the S1
+/// gateway route rather than the outbound send seam.
+pub const TOOL_APPLY_LESSON_DELTA: &str = "feedback/apply_lesson_delta";
+/// Pre-rename id of [`TOOL_APPLY_LESSON_DELTA`]; manifests and stored grants may still carry it.
+pub const LEGACY_TOOL_APPLY_LESSON_DELTA: &str = "weeger/apply_lesson_delta";
+
+/// A default monthly budget in euros, for hosts whose spec names none.
 pub const DEFAULT_BUDGET_CEILING_EUR: f64 = 50.0;
+/// Share of the budget above which one call needs approval.
 pub const HITL_FRACTION: f64 = 0.2;
+/// Lowest approval threshold, in credits.
 pub const HITL_FLOOR_CREDITS: i64 = 10;
 
 /// A single resource a run is permitted to touch. `resource` is a qualified
@@ -14,12 +26,16 @@ pub const HITL_FLOOR_CREDITS: i64 = 10;
 /// calendar id, not just the calendar tool) is not modeled here -- it is
 /// documented future work, not solved by this type.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[non_exhaustive]
 pub struct ResourceGrant {
+    /// What may be used: `server/tool`, `server/*` or `*`.
     pub resource: String,
+    /// What may be done with it: `invoke`, or `*` for everything.
     pub actions: Vec<String>,
 }
 
 impl ResourceGrant {
+    /// Grant `actions` on `resource`.
     pub fn new(resource: impl Into<String>, actions: Vec<String>) -> Self {
         Self {
             resource: resource.into(),
@@ -43,8 +59,8 @@ pub fn grant_permits(grants: &[ResourceGrant], resource: &str, action: &str) -> 
     // The pre-rename apply-lesson-delta id is the same resource as the neutral one, in either
     // direction, so stored grants and new requests keep matching.
     let canon = |r: &str| {
-        if r == crate::govern::LEGACY_TOOL_APPLY_LESSON_DELTA {
-            crate::govern::TOOL_APPLY_LESSON_DELTA.to_string()
+        if r == LEGACY_TOOL_APPLY_LESSON_DELTA {
+            TOOL_APPLY_LESSON_DELTA.to_string()
         } else {
             r.to_string()
         }
@@ -63,7 +79,7 @@ pub fn grant_permits(grants: &[ResourceGrant], resource: &str, action: &str) -> 
 #[cfg(test)]
 mod alias_tests {
     use super::*;
-    use crate::govern::{LEGACY_TOOL_APPLY_LESSON_DELTA as OLD, TOOL_APPLY_LESSON_DELTA as NEW};
+    use super::{LEGACY_TOOL_APPLY_LESSON_DELTA as OLD, TOOL_APPLY_LESSON_DELTA as NEW};
 
     fn grant(r: &str) -> Vec<ResourceGrant> {
         vec![ResourceGrant::new(r, vec!["invoke".to_string()])]
@@ -83,16 +99,62 @@ mod alias_tests {
     }
 }
 
+/// The limits of a run. The default grants nothing and allows no destination.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[non_exhaustive]
 pub struct DerivedPolicy {
+    /// Id of the agent the limits are for.
     pub agent_id: String,
+    /// Monthly budget in euros.
     pub budget_ceiling_eur: f64,
+    /// Calls estimated above this many credits need approval.
     pub hitl_above_credits: i64,
+    /// Hosts the run may contact. Empty denies all of them.
     pub egress_allowlist: Vec<String>,
+    /// What the run may use. Empty denies everything.
     #[serde(default)]
     pub resource_grants: Vec<ResourceGrant>,
 }
 
+impl DerivedPolicy {
+    /// Set the agent the limits are for.
+    #[must_use]
+    pub fn with_agent_id(mut self, agent_id: impl Into<String>) -> Self {
+        self.agent_id = agent_id.into();
+        self
+    }
+
+    /// Set the monthly budget.
+    #[must_use]
+    pub fn with_budget_ceiling_eur(mut self, budget_ceiling_eur: f64) -> Self {
+        self.budget_ceiling_eur = budget_ceiling_eur;
+        self
+    }
+
+    /// Set the approval threshold.
+    #[must_use]
+    pub fn with_hitl_above_credits(mut self, hitl_above_credits: i64) -> Self {
+        self.hitl_above_credits = hitl_above_credits;
+        self
+    }
+
+    /// Set the hosts the run may contact.
+    #[must_use]
+    pub fn with_egress_allowlist(mut self, egress_allowlist: Vec<String>) -> Self {
+        self.egress_allowlist = egress_allowlist;
+        self
+    }
+
+    /// Set what the run may use.
+    #[must_use]
+    pub fn with_resource_grants(mut self, resource_grants: Vec<ResourceGrant>) -> Self {
+        self.resource_grants = resource_grants;
+        self
+    }
+}
+
+/// Derive the limits of a run from its spec. The allowlist is the hosts of the MCP servers plus the
+/// spec's own `egress` list.
 pub fn derive_policy(spec: &AgentSpec) -> DerivedPolicy {
     let budget_ceiling_eur = spec.agent.limits.monthly_budget_eur;
     let hitl_calc = (budget_ceiling_eur * HITL_FRACTION).ceil() as i64;

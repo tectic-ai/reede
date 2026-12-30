@@ -2,7 +2,7 @@
 //! host's exec and file requests (see `reede::host::agent`). Started by reede-host as the
 //! container entrypoint:
 //!
-//!   reede-exec-agent --listen <ip>:<port> --peer <gateway-ip>|auto --token-file <path> [-- cmd...]
+//! `reede-exec-agent --listen <ip>:<port> --peer <gateway-ip>|auto --token-file <path> [-- cmd...]`
 //!
 //! `--peer auto` serves only the `.1` of the /24 a connection arrives on (see `Agent`), so the
 //! agent keeps working after a memory fork moves its sandbox to a new network.

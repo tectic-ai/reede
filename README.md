@@ -52,7 +52,7 @@ reede ingest check --out reede-ingest --pubkey "$(cat reede-ingest/pubkey.hex)"
 
 A run goes through them in that order: takeln pauses it for a person, Reede refuses it or signs a receipt for it, and weeger ties the person's correction to that same receipt. [One runnable example](https://github.com/tectic-ai/weeger/blob/main/examples/suite.rs) shows all three on a single reply.
 
-Use one part or all of them. takeln and Reede do not depend on each other. weeger is the feedback part of the Reede crate under its own name, so installing weeger installs Reede. All three are Rust and Apache-2.0. The names are Plattdeutsch, because the suite is built in Hamburg.
+Use one part or all of them. takeln and Reede do not depend on each other. weeger builds on Reede, so installing weeger installs Reede; Reede does not depend on weeger. All three are Rust and Apache-2.0. The names are Plattdeutsch, because the suite is built in Hamburg.
 
 ## What a receipt proves
 
@@ -94,7 +94,7 @@ The product is the *leash*, not the deploy experience:
 Reede is open-core and Apache-2.0. It depends on no host-application crate, and CI enforces
 that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
-Reede is early (`0.10.0`, pre-1.0) and the API can still change between minor versions.
+Reede is early (`0.11.0`, pre-1.0) and the API can still change between minor versions.
 
 ## Examples
 
@@ -107,7 +107,6 @@ cargo run --locked --example manifest    # parse a manifest, derive its policy, 
 cargo run --locked --example leash       # egress, grants, budget, tokens, leases: allowed and refused
 cargo run --locked --example receipt     # emit a signed, chained receipt chain and export it
 cargo run --locked --example verify      # verify that chain, then watch five tampered copies fail
-cargo run --locked --example feedback    # human edits become a proposed lesson a person approves
 ```
 
 Each example exits non-zero if any of its checks has an unexpected outcome, so they double
@@ -119,7 +118,6 @@ as smoke tests. Signing keys in the examples are generated in-process and never 
 | `leash` | `AllowlistEgress`, `grant_permits`, `InMemoryLedger`, `TokenBudget` and `InMemoryLeaseManager`, each in both directions |
 | `receipt` | three runs that reserve and settle credits and emit one receipt each; writes `chain.json` and `pubkey.hex` |
 | `verify` | `verify_chain` and `verify_receipt_two_tier` on the genuine chain, then on copies with an edited field, an edited summary, a recomputed hash, the wrong key and a dropped receipt |
-| `feedback` | a reviewer's edits captured as signals, judged, and turned into one proposed lesson; the corrected drafts replayed with and without it; applying it refused until a named person approves. The agent is a hard-coded stand-in, so this shows the mechanism, not a measured improvement |
 
 ## Verify a receipt
 
@@ -217,7 +215,7 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 
 ## Status
 
-Pre-1.0 (`0.10.0`). The API can still change between minor versions. Standalone CI,
+Pre-1.0 (`0.11.0`). The API can still change between minor versions. Standalone CI,
 dependency-boundary checks, MSRV, examples and verifier smoke tests run on every push.
 
 Built and tested in this crate:
@@ -230,9 +228,6 @@ Built and tested in this crate:
 - an allowlist-gated egress proxy (HTTP `CONNECT` and DNS) with a hook for every denial;
 - `reede serve` (feature `ingest`): a local OTLP/HTTP ingest that seals reported spans into
   `reede-v2` receipts, and `reede ingest check`;
-- the feedback subsystem (signals, producers, reducers, promotion, memory hygiene, the
-  golden set), which a host application consumes. The crate ships in-memory stores only; a host
-  brings its own durable ones. Start with `examples/feedback.rs`.
 
 The production receipt writer belongs to the host application, not this crate: a host emits its
 run receipts through `emit_execution_receipt_timestamped`, and its durable stores implement this
@@ -264,7 +259,7 @@ Not wired yet. Do not rely on these:
 | Path | What |
 |---|---|
 | `src/` | the library; `src/bin/verify.rs` is the offline verifier, `src/bin/reede.rs` the CLI |
-| `examples/` | the five runnable examples above, `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
+| `examples/` | the four runnable examples above, `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
 | `tests/` | integration tests and the `reede-v1` fixtures |
 | `docs/` | [public specifications](docs/README.md) and the [ingest guide](docs/ingest.md) |
 | `scripts/` | dependency-boundary checker, release-candidate builder and Python tests |
@@ -292,11 +287,11 @@ features. It rejects missing graph data and any reached local package outside
 this directory, including symlink escapes. A missing standalone lockfile is a
 release blocker; do not copy the monorepo lock and call it validated.
 
-The workflow in `.github/workflows/ci.yml` also runs all five examples and checks
+The workflow in `.github/workflows/ci.yml` also runs all four examples and checks
 that the shipping verifier accepts a signed chain and rejects a tampered one.
 
 ## License
 
-[Apache-2.0](LICENSE). See also [NOTICE](NOTICE).
+[Apache-2.0](https://github.com/tectic-ai/reede/blob/main/LICENSE). See also [NOTICE](https://github.com/tectic-ai/reede/blob/main/NOTICE).
 
 [Contributing](CONTRIBUTING.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Security](SECURITY.md) | [Changelog](CHANGELOG.md)

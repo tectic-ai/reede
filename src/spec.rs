@@ -10,46 +10,110 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use uuid::Uuid;
 
+/// The `[meta]` section: facts about the manifest itself.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct MetaSection {
+    /// Version of the manifest format.
     pub schema_version: String,
+    /// Who wrote it.
     pub author: String,
+    /// Product area the agent belongs to.
     #[serde(default)]
     pub vertical: Option<String>,
+    /// When it was written, as text.
     #[serde(default)]
     pub created_at: Option<String>,
+    /// When it last changed, as text.
     #[serde(default)]
     pub updated_at: Option<String>,
 }
 
+impl MetaSection {
+    /// Facts without vertical or dates.
+    pub fn new(schema_version: impl Into<String>, author: impl Into<String>) -> Self {
+        Self {
+            schema_version: schema_version.into(),
+            author: author.into(),
+            vertical: Default::default(),
+            created_at: Default::default(),
+            updated_at: Default::default(),
+        }
+    }
+}
+
+/// The `[agent.model]` section.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ModelSection {
+    /// Provider that serves the model.
     pub provider: String,
+    /// Name of the model.
     pub name: String,
+    /// Sampling temperature.
     #[serde(default = "default_temperature")]
     pub temperature: f32,
+}
+
+impl ModelSection {
+    /// A model with the default temperature.
+    pub fn new(provider: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            provider: provider.into(),
+            name: name.into(),
+            temperature: default_temperature(),
+        }
+    }
 }
 
 fn default_temperature() -> f32 {
     0.3
 }
 
+/// The `[agent.prompt]` section.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PromptSection {
+    /// The system prompt.
     pub system: String,
 }
 
+impl PromptSection {
+    /// A system prompt.
+    pub fn new(system: impl Into<String>) -> Self {
+        Self {
+            system: system.into(),
+        }
+    }
+}
+
+/// The `[agent.limits]` section.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct LimitsSection {
+    /// Budget per month, in euros.
     pub monthly_budget_eur: f64,
+    /// How long the agent may be idle, for example `30m`. Text; not interpreted here.
     #[serde(default = "default_idle_timeout")]
     pub idle_timeout: String,
+    /// Most runs at the same time.
     #[serde(default = "default_max_concurrent_runs")]
     pub max_concurrent_runs: u32,
+}
+
+impl LimitsSection {
+    /// A budget with the default idle time and number of runs.
+    pub fn new(monthly_budget_eur: f64) -> Self {
+        Self {
+            monthly_budget_eur,
+            idle_timeout: default_idle_timeout(),
+            max_concurrent_runs: default_max_concurrent_runs(),
+        }
+    }
 }
 
 fn default_idle_timeout() -> String {
@@ -60,33 +124,67 @@ fn default_max_concurrent_runs() -> u32 {
     1
 }
 
+/// The `[agent.access]` section: who may use the agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AccessSection {
+    /// Who can see the agent.
     pub visibility: String,
+    /// Roles that may use it.
     #[serde(default)]
     pub allowed_roles: Vec<String>,
 }
 
+impl AccessSection {
+    /// A visibility without roles.
+    pub fn new(visibility: impl Into<String>) -> Self {
+        Self {
+            visibility: visibility.into(),
+            allowed_roles: Default::default(),
+        }
+    }
+}
+
+/// One `[[agent.grant]]` entry: something the agent may use.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct GrantSection {
+    /// What may be used: `server/tool`, `server/*` or `*`.
     pub resource: String,
+    /// What may be done with it.
     #[serde(default = "default_grant_actions")]
     pub actions: Vec<String>,
+}
+
+impl GrantSection {
+    /// Grant `actions` on `resource`.
+    pub fn new(resource: impl Into<String>, actions: Vec<String>) -> Self {
+        Self {
+            resource: resource.into(),
+            actions,
+        }
+    }
 }
 
 fn default_grant_actions() -> Vec<String> {
     vec!["invoke".to_string()]
 }
 
+/// One `[[agent.mcp]]` entry: a tool server.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct McpSection {
+    /// Name of the server.
     pub name: String,
+    /// How it is reached.
     pub transport: String,
+    /// Its address, for a remote server. The host joins the egress allowlist.
     #[serde(default)]
     pub url: Option<String>,
+    /// Its image, for a server run in a container.
     #[serde(default)]
     pub image: Option<String>,
     /// Names (never values) of the secrets this server is given. The control-plane
@@ -97,37 +195,78 @@ pub struct McpSection {
     pub secrets: Vec<String>,
 }
 
+impl McpSection {
+    /// A server without address, image or secrets.
+    pub fn new(name: impl Into<String>, transport: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            transport: transport.into(),
+            url: Default::default(),
+            image: Default::default(),
+            secrets: Default::default(),
+        }
+    }
+}
+
+/// One `[[agent.triggers]]` entry: what starts the agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct TriggerSection {
+    /// Kind of trigger.
     #[serde(rename = "type")]
     pub trigger_type: String,
+    /// Schedule, for a cron trigger.
     #[serde(default)]
     pub cron: Option<String>,
 }
 
+impl TriggerSection {
+    /// A trigger without a schedule.
+    pub fn new(trigger_type: impl Into<String>) -> Self {
+        Self {
+            trigger_type: trigger_type.into(),
+            cron: Default::default(),
+        }
+    }
+}
+
+/// The `[agent]` section.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AgentInner {
+    /// Id of the agent.
     pub id: String,
+    /// Name shown to people.
     pub name: String,
+    /// What the agent does.
     pub description: String,
+    /// Version of the agent.
     pub version: String,
+    /// Base image or profile the agent builds on.
     #[serde(default = "default_base")]
     pub base: String,
+    /// The model it uses.
     pub model: ModelSection,
+    /// Its prompt.
     pub prompt: PromptSection,
+    /// Its limits.
     pub limits: LimitsSection,
+    /// Who may use it.
     #[serde(default)]
     pub access: Option<AccessSection>,
+    /// The tool servers it uses.
     #[serde(default, rename = "mcp")]
     pub mcp_servers: Vec<McpSection>,
+    /// Its skills.
     #[serde(default)]
     pub skills: Vec<String>,
     /// per-capability rubrics (dimensions a skill can be judged on).
     /// Absent or empty means the capability has no declared rubric yet.
     #[serde(default)]
     pub rubrics: Vec<AgentRubric>,
+    /// What starts it.
     #[serde(default)]
     pub triggers: Vec<TriggerSection>,
     /// explicit per-run resource grants, the manifest surface
@@ -142,6 +281,37 @@ pub struct AgentInner {
     /// keep their existing serialized form.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub egress: Vec<String>,
+}
+
+impl AgentInner {
+    /// An agent without tools, skills, triggers, grants or extra destinations.
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        version: impl Into<String>,
+        model: ModelSection,
+        prompt: PromptSection,
+        limits: LimitsSection,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            description: description.into(),
+            version: version.into(),
+            base: default_base(),
+            model,
+            prompt,
+            limits,
+            access: Default::default(),
+            mcp_servers: Default::default(),
+            skills: Default::default(),
+            rubrics: Default::default(),
+            triggers: Default::default(),
+            grants: Default::default(),
+            egress: Default::default(),
+        }
+    }
 }
 
 fn default_base() -> String {
@@ -173,17 +343,30 @@ pub struct AgentRubric {
     /// Rubric version. Judgements record which rubric version they
     /// were made under, so a later rubric edit never re-labels old judgements.
     pub version: String,
+    /// The dimensions to judge on.
     #[serde(default)]
     pub dimensions: Vec<RubricDimension>,
 }
 
+/// A parsed agent manifest.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[non_exhaustive]
 pub struct AgentSpec {
+    /// Facts about the manifest itself.
     pub meta: MetaSection,
+    /// The agent.
     pub agent: AgentInner,
 }
 
+impl AgentSpec {
+    /// Put a spec together.
+    pub fn new(meta: MetaSection, agent: AgentInner) -> Self {
+        Self { meta, agent }
+    }
+}
+
+/// Parse and check a manifest. Unknown keys are refused.
 pub fn parse_manifest_v1(toml_str: &str) -> Result<AgentSpec, ReedeError> {
     let spec: AgentSpec =
         toml::from_str(toml_str).map_err(|e| ReedeError::SpecValidationFailed {
@@ -272,10 +455,12 @@ pub fn validate_rubric_set(skills: &[String], rubrics: &[AgentRubric]) -> Result
     Ok(())
 }
 
+/// The same as [`parse_manifest_v1`].
 pub fn import_spec(toml_str: &str) -> Result<AgentSpec, ReedeError> {
     parse_manifest_v1(toml_str)
 }
 
+/// Copy a spec under a new agent id.
 pub fn clone_spec(spec: &AgentSpec, new_id: &str) -> AgentSpec {
     let mut cloned = spec.clone();
     cloned.agent.id = new_id.to_string();
@@ -283,12 +468,18 @@ pub fn clone_spec(spec: &AgentSpec, new_id: &str) -> AgentSpec {
     cloned
 }
 
+/// Keeps every version of each agent's spec. Versions start at 1.
 #[async_trait]
 pub trait SpecStore: Send + Sync {
+    /// Store a spec as the agent's next version and return its number.
     async fn push_version(&self, spec: AgentSpec) -> Result<u32, ReedeError>;
+    /// One version of a spec.
     async fn get_version(&self, agent_id: &str, version: u32) -> Result<AgentSpec, ReedeError>;
+    /// Describe how two versions differ, as text.
     async fn diff_versions(&self, agent_id: &str, v1: u32, v2: u32) -> Result<String, ReedeError>;
+    /// Store an earlier version again as the newest one and return it.
     async fn rollback_to(&self, agent_id: &str, version: u32) -> Result<AgentSpec, ReedeError>;
+    /// Change only the system prompt and record a signed receipt for the change.
     async fn reload_prompt(
         &self,
         agent_id: &str,
@@ -299,11 +490,13 @@ pub trait SpecStore: Send + Sync {
     ) -> Result<AuthorizationReceipt, ReedeError>;
 }
 
+/// A [`SpecStore`] that keeps specs in memory.
 pub struct InMemorySpecStore {
     versions: Mutex<HashMap<String, Vec<AgentSpec>>>,
 }
 
 impl InMemorySpecStore {
+    /// A store without specs.
     pub fn new() -> Self {
         Self {
             versions: Mutex::new(HashMap::new()),

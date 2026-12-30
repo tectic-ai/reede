@@ -33,11 +33,14 @@ const ID_CT_TST_INFO: Oid = Oid::new_unwrap("1.2.840.113549.1.9.16.1.4");
 
 /// A validated token's attested time, as Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Validated {
+    /// Time stated in the token, in seconds since 1970 (UTC).
     pub gen_time_unix: u64,
 }
 
 impl Validated {
+    /// The same time as RFC 3339 text.
     pub fn gen_time_rfc3339(&self) -> String {
         i64::try_from(self.gen_time_unix)
             .ok()

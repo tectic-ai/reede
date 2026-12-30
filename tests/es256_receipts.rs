@@ -185,11 +185,10 @@ async fn mixed_chain_verifies_only_with_both_keys() {
 async fn key_status_and_window_gate_the_set() {
     let chain = chain_of(&[&ed(), &es()]).await;
     let policy = VerificationPolicy::default();
-    let entry = |key: ReceiptKey, status, nb, na| KeyEntry {
-        key,
-        status,
-        not_before: nb,
-        not_after: na,
+    let entry = |key: ReceiptKey, status, nb, na| {
+        KeyEntry::new(key, status)
+            .with_not_before(nb)
+            .with_not_after(na)
     };
     let past = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).single();
     // revoked ES256 key

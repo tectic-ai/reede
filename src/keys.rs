@@ -27,12 +27,16 @@ pub fn ed25519_key_id(public: &[u8; 32]) -> String {
 
 /// A trusted public key and, with it, the signature algorithm it verifies.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum ReceiptKey {
+    /// An Ed25519 key.
     Ed25519(VerifyingKey),
+    /// An ECDSA P-256 key.
     Es256(p256::ecdsa::VerifyingKey),
 }
 
 impl ReceiptKey {
+    /// Name of the signature algorithm.
     pub fn alg(&self) -> &'static str {
         match self {
             ReceiptKey::Ed25519(_) => "ed25519",
@@ -82,6 +86,7 @@ impl ReceiptKey {
         }
     }
 
+    /// The key as a JSON Web Key.
     pub fn to_jwk(&self) -> Value {
         let b64 = |b: &[u8]| URL_SAFE_NO_PAD.encode(b);
         let bytes = self.public_bytes();
@@ -93,6 +98,7 @@ impl ReceiptKey {
         }
     }
 
+    /// Read a key from a JSON Web Key.
     pub fn from_jwk(jwk: &Value) -> Result<Self, String> {
         let field = |name: &str| -> Result<Vec<u8>, String> {
             let text = jwk[name].as_str().ok_or(format!("jwk has no {name}"))?;
@@ -119,20 +125,56 @@ impl ReceiptKey {
     }
 }
 
+/// Whether a key may still be trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeyStatus {
+    /// In use.
     Active,
+    /// Signs nothing new; receipts it signed still verify.
     Retired,
+    /// Withdrawn; nothing it signed is trusted.
     Revoked,
 }
 
+/// One trusted key and the time it is valid for.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KeyEntry {
+    /// The key.
     pub key: ReceiptKey,
+    /// Its status.
     pub status: KeyStatus,
+    /// Start of its validity; `None` means no start.
     pub not_before: Option<DateTime<Utc>>,
+    /// End of its validity; `None` means no end.
     pub not_after: Option<DateTime<Utc>>,
+}
+
+impl KeyEntry {
+    /// A key without a validity window.
+    pub fn new(key: ReceiptKey, status: KeyStatus) -> Self {
+        Self {
+            key,
+            status,
+            not_before: Default::default(),
+            not_after: Default::default(),
+        }
+    }
+
+    /// Set the start of its validity.
+    #[must_use]
+    pub fn with_not_before(mut self, not_before: impl Into<Option<DateTime<Utc>>>) -> Self {
+        self.not_before = not_before.into();
+        self
+    }
+
+    /// Set the end of its validity.
+    #[must_use]
+    pub fn with_not_after(mut self, not_after: impl Into<Option<DateTime<Utc>>>) -> Self {
+        self.not_after = not_after.into();
+        self
+    }
 }
 
 /// The keys a verifier trusts. A receipt is checked against the key whose id its (signed)
@@ -149,6 +191,7 @@ fn refused(reason: impl Into<String>) -> ReedeError {
 }
 
 impl KeySet {
+    /// An empty set, which trusts nothing.
     pub fn new() -> Self {
         Self::default()
     }
@@ -163,14 +206,17 @@ impl KeySet {
         });
     }
 
+    /// Add a key together with its status and validity.
     pub fn push(&mut self, entry: KeyEntry) {
         self.entries.push(entry);
     }
 
+    /// The keys in the set.
     pub fn entries(&self) -> &[KeyEntry] {
         &self.entries
     }
 
+    /// True when the set holds no key.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -249,14 +295,21 @@ pub fn verify_receipt_in(r: &ExecutionReceipt, keys: &KeySet) -> Result<&'static
 // The published key document and its signed change log.
 // ---------------------------------------------------------------------------------------------
 
+/// One key of a [`KeyDocument`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyDocEntry {
+    /// Id that receipts name the key by.
     pub id: String,
+    /// Name of the signature algorithm.
     pub alg: String,
+    /// The public key as a JSON Web Key.
     pub jwk: Value,
+    /// Status of the key.
     pub status: KeyStatus,
+    /// Start of its validity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_before: Option<DateTime<Utc>>,
+    /// End of its validity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_after: Option<DateTime<Utc>>,
 }
@@ -265,13 +318,17 @@ pub struct KeyDocEntry {
 /// ASCII bytes of [`KeyLogEntry::entry_hash`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyLogEntry {
+    /// Position in the log, starting at 1.
     pub seq: u64,
     /// RFC 3339 text, hashed verbatim.
     pub at: String,
     /// `add`, `retire` or `revoke`.
     pub action: String,
+    /// Id of the key the entry is about.
     pub key_id: String,
+    /// Name of that key's algorithm.
     pub alg: String,
+    /// That public key as a JSON Web Key.
     pub jwk: Value,
     /// Hash of the previous entry; empty for seq 1.
     pub prev_entry_hash: String,
@@ -301,15 +358,20 @@ impl KeyLogEntry {
     }
 }
 
+/// The published list of signing keys and the log of changes to it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeyDocument {
+    /// Version of the document format.
     pub version: u32,
+    /// The keys.
     pub keys: Vec<KeyDocEntry>,
+    /// The changes that led to this list, oldest first.
     #[serde(default)]
     pub log: Vec<KeyLogEntry>,
 }
 
 impl KeyDocument {
+    /// Parse a document from JSON.
     pub fn parse(text: &str) -> Result<Self, String> {
         let doc: KeyDocument =
             serde_json::from_str(text).map_err(|e| format!("not a key document: {e}"))?;

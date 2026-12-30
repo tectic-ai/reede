@@ -17,27 +17,90 @@ use crate::policy::{grant_permits, DerivedPolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+/// What kind of call is being checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum CheckKind {
+    /// A tool call.
     Tool,
+    /// A model call.
     Model,
 }
 
+/// One call an agent wants to make.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CheckRequest {
+    /// Tool or model call.
     pub kind: CheckKind,
+    /// Tool name, or model name without the `model/` prefix.
     pub name: String,
+    /// Host the call would contact. `None` skips the egress check.
     #[serde(default)]
     pub target_host: Option<String>,
+    /// Opaque digest of the arguments; recorded, never interpreted.
     #[serde(default)]
     pub args_digest: Option<String>,
+    /// Estimated cost in credits; absent counts as 0.
     #[serde(default)]
     pub est_credits: Option<u64>,
+    /// Trace the call belongs to.
     #[serde(default)]
     pub trace_id: Option<String>,
+    /// Span the call belongs to.
     #[serde(default)]
     pub span_id: Option<String>,
+}
+
+impl CheckRequest {
+    /// A call with nothing but its kind and name.
+    pub fn new(kind: CheckKind, name: impl Into<String>) -> Self {
+        Self {
+            kind,
+            name: name.into(),
+            target_host: Default::default(),
+            args_digest: Default::default(),
+            est_credits: Default::default(),
+            trace_id: Default::default(),
+            span_id: Default::default(),
+        }
+    }
+
+    /// Set the host the call would contact.
+    #[must_use]
+    pub fn with_target_host(mut self, target_host: impl Into<Option<String>>) -> Self {
+        self.target_host = target_host.into();
+        self
+    }
+
+    /// Set the digest of the arguments.
+    #[must_use]
+    pub fn with_args_digest(mut self, args_digest: impl Into<Option<String>>) -> Self {
+        self.args_digest = args_digest.into();
+        self
+    }
+
+    /// Set the estimated cost.
+    #[must_use]
+    pub fn with_est_credits(mut self, est_credits: impl Into<Option<u64>>) -> Self {
+        self.est_credits = est_credits.into();
+        self
+    }
+
+    /// Set the trace.
+    #[must_use]
+    pub fn with_trace_id(mut self, trace_id: impl Into<Option<String>>) -> Self {
+        self.trace_id = trace_id.into();
+        self
+    }
+
+    /// Set the span.
+    #[must_use]
+    pub fn with_span_id(mut self, span_id: impl Into<Option<String>>) -> Self {
+        self.span_id = span_id.into();
+        self
+    }
 }
 
 impl CheckRequest {
@@ -68,24 +131,34 @@ impl CheckRequest {
     }
 }
 
+/// The answer to a [`CheckRequest`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
+    /// The call may go ahead.
     Allow,
+    /// The call is refused.
     Deny,
+    /// The call may go ahead only once a person has approved it. Nothing here enforces that.
     NeedsApproval,
 }
 
+/// A decision and why it was made.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Outcome {
+    /// The decision.
     pub decision: Decision,
+    /// Why; `None` when the call is allowed.
     pub reason: Option<String>,
 }
 
 /// Credits: the ceiling (`None` = no ceiling) and what is already spent against it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Budget {
+    /// Most credits that may be spent; `None` means no ceiling.
     pub ceiling_credits: Option<u64>,
+    /// Credits already spent.
     pub spent_credits: u64,
 }
 
@@ -165,21 +238,27 @@ pub fn summary(record: &Value) -> String {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalPolicy {
+    /// Credit ceiling; `None` means no ceiling.
     #[serde(default)]
     pub budget_credits: Option<u64>,
+    /// Estimates above this need approval; 0 or less turns the threshold off.
     #[serde(default)]
     pub hitl_above_credits: i64,
+    /// Hosts a call may contact. Empty denies every named host.
     #[serde(default)]
     pub egress_allowlist: Vec<String>,
+    /// Tools and models that may be called. Empty denies everything.
     #[serde(default)]
     pub resource_grants: Vec<crate::policy::ResourceGrant>,
 }
 
 impl LocalPolicy {
+    /// Parse a policy file.
     pub fn from_toml(text: &str) -> Result<Self, String> {
         toml::from_str(text).map_err(|e| format!("policy file: {e}"))
     }
 
+    /// The same limits as a [`DerivedPolicy`]; the credit ceiling is not part of it.
     pub fn derived(&self) -> DerivedPolicy {
         DerivedPolicy {
             hitl_above_credits: self.hitl_above_credits,
