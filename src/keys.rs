@@ -247,8 +247,15 @@ impl KeySet {
                 None => "receipt has no signer_key_id: ES256 requires reede-v2, so only an Ed25519 key can verify it".to_string(),
             }));
         }
+        // The signature first: only then is it known which of the candidates signed. A key can be in
+        // the set twice (pinned, and in a key document); then every entry must accept the receipt.
+        let mut signer: Option<&ReceiptKey> = None;
         let mut last = None;
         for entry in candidates {
+            if let Err(e) = verify_receipt_signature_with(r, &entry.key) {
+                last = Some(e);
+                continue;
+            }
             if entry.status == KeyStatus::Revoked {
                 return Err(refused("receipt was signed by a revoked key"));
             }
@@ -262,12 +269,9 @@ impl KeySet {
                     ));
                 }
             }
-            match verify_receipt_signature_with(r, &entry.key) {
-                Ok(()) => return Ok(&entry.key),
-                Err(e) => last = Some(e),
-            }
+            signer = Some(&entry.key);
         }
-        Err(last.expect("at least one candidate"))
+        signer.ok_or_else(|| last.expect("at least one candidate"))
     }
 }
 
@@ -405,8 +409,9 @@ impl KeyDocument {
 
     /// Check the change log against the root key: contiguous seq, each `prev_entry_hash` the
     /// hash of its predecessor, every entry signed by `root`, actions in a legal order, and the
-    /// statuses it implies equal to the document's. Without this a document is only as
-    /// trustworthy as wherever it was fetched from.
+    /// statuses it implies equal to the document's. The log does not cover `not_before` and
+    /// `not_after`, so a document that sets either is refused. Without this check a document is only
+    /// as trustworthy as wherever it was fetched from. An older copy of a document still passes.
     pub fn verify_log(&self, root: &VerifyingKey) -> Result<(), String> {
         use std::collections::HashMap;
         let mut prev = String::new();
@@ -454,6 +459,12 @@ impl KeyDocument {
             prev = hash;
         }
         for e in &self.keys {
+            if e.not_before.is_some() || e.not_after.is_some() {
+                return Err(format!(
+                    "key {} has a validity window, which the root key does not sign",
+                    e.id
+                ));
+            }
             if status.get(e.id.as_str()) != Some(&e.status) {
                 return Err(format!("key {} status does not follow from the log", e.id));
             }

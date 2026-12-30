@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 /// Decides which network destinations a run may contact.
 pub trait EgressPolicy: Send + Sync {
-    /// Whether `destination` (host, `host:port` or URL) may be contacted.
+    /// Whether `destination` (host, `host:port` or http(s) URL) may be contacted. A URL with a user
+    /// name or password must be refused: its host is not what it seems to be.
     fn is_allowed(&self, destination: &str) -> bool;
     /// Destinations that are refused even when an allowlist entry matches.
     fn blocked_domains(&self) -> &[String];
@@ -41,6 +42,39 @@ impl AllowlistEgress {
     }
 }
 
+/// The host that `destination` (host, `host:port` or http(s) URL) reaches, or `None` when it is not
+/// plainly one of these. Strict on purpose: whatever this and an HTTP client could read differently
+/// is refused, such as `https://allowed.example:x@other.example` or `other.example\.allowed.example`.
+fn destination_host(destination: &str) -> Option<&str> {
+    let destination = destination.trim();
+    let rest = match destination.split_once("://") {
+        Some((scheme, rest)) => {
+            if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+                return None;
+            }
+            rest
+        }
+        None => destination,
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host = match authority.split_once(':') {
+        Some((host, port)) => {
+            if !port.bytes().all(|b| b.is_ascii_digit()) || port.parse::<u16>().is_err() {
+                return None;
+            }
+            host
+        }
+        None => authority,
+    };
+    is_plain_host(host).then_some(host)
+}
+
+/// ASCII letters, digits, `.`, `-` and `_` only. International names must be given as `xn--...`.
+fn is_plain_host(host: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_');
+    !host.is_empty() && host.bytes().all(plain)
+}
+
 impl EgressPolicy for AllowlistEgress {
     fn is_allowed(&self, destination: &str) -> bool {
         // Fail closed on empty allowlist (Standing Contract Rule 2)
@@ -48,16 +82,9 @@ impl EgressPolicy for AllowlistEgress {
             return false;
         }
 
-        let cleaned = destination
-            .trim()
-            .trim_start_matches("http://")
-            .trim_start_matches("https://")
-            .split('/')
-            .next()
-            .unwrap_or(destination)
-            .split(':')
-            .next()
-            .unwrap_or(destination);
+        let Some(cleaned) = destination_host(destination) else {
+            return false;
+        };
 
         // Block explicit metadata/localhost blocked destinations
         if self
@@ -100,6 +127,7 @@ impl EgressPolicy for AllowlistEgress {
             .iter()
             .any(|blocked| blocked.eq_ignore_ascii_case(&cleaned))
             || cleaned.parse::<IpAddr>().is_ok()
+            || !is_plain_host(&cleaned)
         {
             return false;
         }
@@ -310,5 +338,48 @@ mod tests {
         let empty_egress = AllowlistEgress::new(vec![]);
         assert!(!empty_egress.is_allowed("api.example.eu"));
         assert!(!empty_egress.is_allowed("anything.com"));
+    }
+
+    #[test]
+    fn a_disguised_host_is_refused() {
+        let egress = AllowlistEgress::new(vec![
+            "allowed.example".to_string(),
+            "*.allowed.example".to_string(),
+        ]);
+        for ok in [
+            "allowed.example",
+            "allowed.example:8443",
+            "HTTPS://Allowed.example/hook?to=a@b#c",
+            "http://a.allowed.example:80",
+            "https://allowed.example?x=1",
+        ] {
+            assert!(egress.is_allowed(ok), "{ok}");
+        }
+        for bad in [
+            "https://allowed.example:x@evil.example/hook",
+            "https://allowed.example:443@evil.example/hook",
+            "allowed.example:x@evil.example",
+            "https://user@allowed.example/hook",
+            "https://evil.example\\.allowed.example/",
+            "https://evil.example?.allowed.example",
+            "https://evil.example#.allowed.example",
+            "https://evil.example\t.allowed.example",
+            "https://evil.example%2f.allowed.example",
+            "https://evil.example\u{ff0f}.allowed.example",
+            "https://http://allowed.example",
+            "https:///allowed.example",
+            "https:\\\\evil.example\\.allowed.example",
+            "ftp://allowed.example",
+            "https://allowed.example:",
+            "https://allowed.example:99999",
+            "https://[::1]/",
+            "https://",
+            "",
+        ] {
+            assert!(!egress.is_allowed(bad), "{bad}");
+        }
+        for bad in ["evil.example/.allowed.example", "x@a.allowed.example"] {
+            assert!(!egress.is_allowed_connect(bad, 443), "{bad}");
+        }
     }
 }

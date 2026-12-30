@@ -37,7 +37,25 @@ Options:
   --expected-count <n>     Require this receipt count (implies --strict)
   --require-genesis        Require a genesis receipt (implies --strict)
   -h, --help               Show this help
-  -V, --version            Show version";
+  -V, --version            Show version
+
+Exit codes:
+  0  nothing that could be checked is wrong. Without --strict this includes an empty chain and
+     the verdict NOT FULLY VERIFIED (no key was given, or a receipt has an unknown format)
+  1  something does not hold, or the input cannot be read
+  2  (--tsa-ca) a timestamp token is invalid
+Reede 1.0 exits 1 for an empty chain and 2 for NOT FULLY VERIFIED.";
+
+/// Text from the file under check, safe to print: control characters are escaped, so a file cannot
+/// add lines to the report or hide some.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            c if c.is_control() => c.escape_default().to_string(),
+            c => c.to_string(),
+        })
+        .collect()
+}
 
 pub fn print_help(program: &str) {
     println!(
@@ -284,7 +302,7 @@ pub fn run(args: &[String]) -> i32 {
             0
         }
         Err(failure) => {
-            eprintln!("{failure}");
+            eprintln!("{}", printable(&failure));
             1
         }
     }
@@ -521,13 +539,14 @@ fn verify_chain_report_with(
     let head = &chain[0];
     let tail_seq = chain[total - 1].sequence_no;
     // A head with a non-null prev_hash continues an earlier receipt this file does not hold.
-    let segment = head.prev_hash.as_deref().map(|prev| {
+    let head_prev = head.prev_hash.as_deref().map(printable);
+    let segment = head_prev.as_deref().map(|prev| {
         format!(
             "SEGMENT: starts at seq {} after {prev}; earlier receipts are not in this file",
             head.sequence_no
         )
     });
-    match &head.prev_hash {
+    match &head_prev {
         None => out.push_str(&format!(
             "CHAIN:      VERIFIED ({total} links, seq {}..{tail_seq}, head prev_hash null)\n",
             head.sequence_no
@@ -980,13 +999,15 @@ mod tests {
 
         // v1 (still verifiable, no longer written) does not sign sequence_no, so a forger can
         // renumber a cut v1 chain to start at 1. It still cannot null the head's prev_hash
-        // (hashed), so the report names it a segment instead of a full chain.
+        // (hashed), so without --segment it is refused, and with it the report names it a segment.
         let v1 = built_chain(&signer, REEDE_V1_FORMAT);
         let mut renumbered = v1[2..].to_vec();
         for (i, r) in renumbered.iter_mut().enumerate() {
             r.sequence_no = i as u64 + 1;
         }
-        let report = verify_chain_report(&renumbered, Some(&pubkey), None, false).unwrap();
+        let err = verify_chain_report(&renumbered, Some(&pubkey), None, false).unwrap_err();
+        assert!(err.contains("which is missing"), "{err}");
+        let report = verify_chain_report(&renumbered, Some(&pubkey), None, true).unwrap();
         assert!(
             report.contains("CHAIN:      VERIFIED SEGMENT (3 links, seq 1..3"),
             "{report}"
@@ -1002,7 +1023,7 @@ mod tests {
         for (i, r) in renumbered.iter_mut().enumerate() {
             r.sequence_no = i as u64 + 1;
         }
-        let err = verify_chain_report(&renumbered, Some(&pubkey), None, false).unwrap_err();
+        let err = verify_chain_report(&renumbered, Some(&pubkey), None, true).unwrap_err();
         assert!(
             err.contains("content_hash mismatch for seq 1 (format reede-v2)"),
             "{err}"

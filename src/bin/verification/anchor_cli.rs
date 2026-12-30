@@ -7,7 +7,7 @@
 //! the proof is incomplete (PENDING, FAILED, NOT ANCHORED, token not validated, key not pinned,
 //! reede-v1 receipts).
 
-use super::verify_chain_report;
+use super::{printable, verify_chain_report};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reede::anchor::{
     inclusion_ok, token_digest_hex, tsa_label, AnchorEntry, ProofDoc, PROOF_SCHEMA, PROOF_SCHEMA_V2,
@@ -82,7 +82,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         }
         Err(e) => {
-            eprintln!("{e}");
+            eprintln!("{}", printable(&e));
             1
         }
     }
@@ -117,6 +117,11 @@ fn verify(
     if doc.schema != PROOF_SCHEMA && doc.schema != PROOF_SCHEMA_V2 {
         return fail(format!("unknown proof schema '{}'", doc.schema));
     }
+    if doc.schema == PROOF_SCHEMA && doc.anchors.iter().any(|a| a.batch.is_some()) {
+        return fail(format!(
+            "a proof with a batched anchor must use schema '{PROOF_SCHEMA_V2}'"
+        ));
+    }
     if doc.receipts.is_empty() {
         return fail("proof holds no receipts".into());
     }
@@ -140,7 +145,11 @@ fn verify(
     let pinned = pubkey.is_some();
     let key = pubkey.unwrap_or(&doc.pubkey_hex);
 
-    let mut out = format!("PROOF:      {} chain {}\n", doc.chain, doc.chain_key);
+    let mut out = format!(
+        "PROOF:      {} chain {}\n",
+        printable(&doc.chain),
+        printable(&doc.chain_key)
+    );
     out.push_str(&if pinned {
         "KEY:        pinned (--pubkey)\n".to_string()
     } else {
@@ -158,7 +167,7 @@ fn verify(
     }
 
     let mut caveats: Vec<String> = Vec::new();
-    if let Some(prev) = &doc.receipts[0].prev_hash {
+    if let Some(prev) = doc.receipts[0].prev_hash.as_deref().map(printable) {
         caveats.push(format!(
             "SEGMENT: starts at seq {} after {prev}; earlier receipts are not in this proof",
             doc.receipts[0].sequence_no
@@ -278,7 +287,7 @@ fn verify(
             a.from_seq,
             a.to_seq,
             a.merkle_root,
-            a.tsa_url,
+            printable(&a.tsa_url),
             tsa_label(a.tsa_qualified)
         ));
     }

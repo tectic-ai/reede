@@ -2,6 +2,40 @@
 
 All notable changes to the `reede` crate.
 
+## 0.11.1 - 2026-12-31
+
+### Security
+
+- `verify` without `--strict` and `receipt::verify_chain` accepted a receipt without `prev_hash` in
+  the middle of a chain. `reede-v1` does not sign `sequence_no`, so the first receipt of a v1 chain
+  could be renumbered and placed after another one to hide what was in between. It is now a break.
+  Strict mode always refused it. `verify_chain` with a `cutoff_timestamp` still allows it before that
+  time.
+- `verify` without `--strict` and `receipt::verify_chain_from_genesis` accepted an excerpt of a v1
+  chain as a whole one once it was renumbered. An excerpt now always needs `--segment`.
+- With `--keys-root` (`KeyDocument::verify_log`), a key document that sets `not_before` or `not_after`
+  is refused: the root key does not sign them, so whoever can edit the document could move them.
+  Retire or revoke the key instead.
+- `AllowlistEgress::is_allowed` read only the text before the first `:` or `/` as the host, so
+  `https://allowed.example:x@other.example` passed as `allowed.example`. `send_outbound`, `decide` and
+  `reede check` use it. Now only a host, `host:port` or http(s) URL without user name, password or
+  unusual characters in its host is accepted; international names need their `xn--` form. The
+  sandbox's proxy has its own check and was not affected.
+- The sandbox's proxy also refuses private IPv4 addresses inside NAT64 and 6to4 addresses. They matter
+  only on a host whose network translates them.
+- `reede anchor verify` refuses a proof with a batched anchor that claims the v1 schema.
+- A key that is both pinned with `--pubkey` and revoked in the key document is refused.
+- A `reede-v2` timestamp edited below a microsecond no longer verifies.
+- Text from a checked file can no longer add lines to the report of `verify` or `reede anchor verify`.
+
+`verify` without `--strict` still exits 0 when it could not verify everything (`NOT FULLY VERIFIED`).
+Reede 1.0 exits 2 then. In scripts, give a key and use `--strict`.
+
+### Fixed
+
+- A `reede-v1` receipt verifies when the key document also lists another key that was revoked.
+- An empty `--tsa-ca` file is an error message, no longer a panic in builds with overflow checks.
+
 ## 0.11.0 - 2026-12-30
 
 ### Changed

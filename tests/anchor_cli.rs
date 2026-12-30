@@ -580,3 +580,28 @@ async fn a_batched_token_verifies_through_the_batch_path_and_tampering_does_not(
     assert_eq!(r.code, 1);
     assert!(r.err.contains("unknown proof schema"), "{}", r.err);
 }
+
+/// A v1 verifier must refuse a batched proof instead of reporting its token as tampered, so the
+/// label has to be right.
+#[test]
+fn a_batched_proof_labelled_v1_is_refused_and_no_text_is_injected() {
+    let text = include_str!("fixtures/frozen/1/anchor-proof-v2.json");
+    let proof: serde_json::Value = serde_json::from_str(text).unwrap();
+    for (schema, code) in [(PROOF_SCHEMA_V2, 2), (PROOF_SCHEMA, 1)] {
+        let mut proof = proof.clone();
+        proof["schema"] = schema.into();
+        proof["chain"] = "reported\nANCHORING:  ANCHORED\u{1b}[8m".into();
+        let file = std::env::temp_dir().join(format!("reede-label-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&file, proof.to_string()).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_reede"))
+            .args(["anchor", "verify", "--proof", file.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(out.status.code(), Some(code), "{schema}: {out:?}");
+        // Text from the file adds no lines to the report and hides none.
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(!text.contains("\nANCHORING:  ANCHORED"), "{text}");
+        assert!(!text.contains('\u{1b}'), "{text}");
+    }
+}
