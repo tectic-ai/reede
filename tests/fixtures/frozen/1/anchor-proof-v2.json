@@ -1,0 +1,105 @@
+{
+  "schema": "reede-byoa-proof-v2",
+  "chain": "witnessed",
+  "chain_key": "frozen-tenant",
+  "pubkey_hex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "receipts": [
+    {
+      "sequence_no": 1,
+      "task_id": "00000000-0000-4000-8000-000000000001",
+      "tenant_id": "frozen-tenant",
+      "payload_summary": "no subject",
+      "credits_spent": 10,
+      "tokens_used": 1000,
+      "reservation_credits": 20,
+      "timestamp": "2026-12-30T12:00:01.123456Z",
+      "prev_hash": null,
+      "format": "reede-v2",
+      "subject_id": null,
+      "signer_key_id": "fe812c12f3ab4ce6",
+      "content_hash": "50612002f401ba9fc9584987a6a8d912fdb2ad4a690b7fab148509817b74b315",
+      "signature": "737ee764844c293b4abb0341868b85c83b3e288efcb83131cc4e6bfdeec2df9aaa7c85c1216a467ea6a98bf58eb29b42cf83e56eb600051a739bd887f7ce5308",
+      "tsa_token": null
+    },
+    {
+      "sequence_no": 2,
+      "task_id": "00000000-0000-4000-8000-000000000002",
+      "tenant_id": "frozen-tenant",
+      "payload_summary": "",
+      "credits_spent": 20,
+      "tokens_used": 2000,
+      "reservation_credits": 40,
+      "timestamp": "2026-12-30T12:00:02.123456Z",
+      "prev_hash": "50612002f401ba9fc9584987a6a8d912fdb2ad4a690b7fab148509817b74b315",
+      "format": "reede-v2",
+      "subject_id": "subject:frozen",
+      "signer_key_id": "fe812c12f3ab4ce6",
+      "content_hash": "ac14ca317e4f97eb2803bfb140add3cae0ec83505a26a7e3cde14e42de7ee815",
+      "signature": "42c568589fbbf10e01383a7b90c5390052aad086bd8502c70fc65686405ee6a1a6f2fa74ff0ad724f5d36ca039bc01930b36e004c11fb169f6297a5ee5d09009",
+      "tsa_token": null
+    },
+    {
+      "sequence_no": 3,
+      "task_id": "00000000-0000-4000-8000-000000000003",
+      "tenant_id": "frozen-tenant",
+      "payload_summary": "Zusammenfassung: Müller & Söhne €",
+      "credits_spent": 30,
+      "tokens_used": 3000,
+      "reservation_credits": 60,
+      "timestamp": "2026-12-30T12:00:03.123456Z",
+      "prev_hash": "ac14ca317e4f97eb2803bfb140add3cae0ec83505a26a7e3cde14e42de7ee815",
+      "format": "reede-v2",
+      "subject_id": "subject:Å",
+      "signer_key_id": "fe812c12f3ab4ce6",
+      "content_hash": "6c378847fd005ec0d63ea3208e002f6c1ed4841c16ab1a419dca5c56cbeb9f6b",
+      "signature": "128ebe1af6dcaf08c340562052b7de1f8ef1320a27859338ca025969cb3e51b0f4314c26455624884ff9ca0d9fb3c6eb7f4dbc081c8a839c2460f8ee1650040a",
+      "tsa_token": null
+    }
+  ],
+  "anchors": [
+    {
+      "from_seq": 1,
+      "to_seq": 3,
+      "leaf_count": 3,
+      "merkle_root": "f7aac6f18c4bbf0a791a9c9b59952378f5d840c4d5ba85ba978d5bc1dd3bc979",
+      "tsa_url": "https://tsa.invalid/tsr",
+      "tsa_qualified": false,
+      "status": "anchored",
+      "anchored_at": "2026-12-30T12:01:00Z",
+      "inclusion": [
+        {
+          "sequence_no": 1,
+          "index": 0,
+          "siblings": [
+            "4018d72de7ccd26ba1c702e4a7f623879bd8d1f605794e69dcc8d6ed089695c4",
+            "4e1203a85c5bca2a14351f023252dcb8b8170ed4e09ccccefcac3ccd95b2f8e9"
+          ]
+        },
+        {
+          "sequence_no": 2,
+          "index": 1,
+          "siblings": [
+            "73ec86ec0e9ab017f5bbe012eaf08058717ed41eebc103a6a0fd1fe8eb0f5897",
+            "4e1203a85c5bca2a14351f023252dcb8b8170ed4e09ccccefcac3ccd95b2f8e9"
+          ]
+        },
+        {
+          "sequence_no": 3,
+          "index": 2,
+          "siblings": [
+            "fe3880a5e89ef25fa36d3936d9bb7b57d888dd9287af49f0886c7d430eae6746"
+          ]
+        }
+      ],
+      "batch": {
+        "leaf_count": 3,
+        "index": 0,
+        "root": "2fc543ffe8c3a7314e3c7710c84ea5000c7321b9b096704ad1e9d0016d5598b5",
+        "siblings": [
+          "782602a70fdea97cb95c811e388ff27e2cea00d316f5c7e70053db8fc1bb6a58",
+          "905a0a785a1ba17b789ae3fa02b8c29cc92a98e551977d8a57141c204455bda2"
+        ]
+      }
+    }
+  ]
+}

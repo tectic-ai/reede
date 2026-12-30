@@ -1,6 +1,8 @@
 //! The `ed25519+ml-dsa-65` composite signature: RFC 10073 `id-MLDSA65-Ed25519-SHA512` over raw
 //! keys. Both halves cover the same bytes and both must verify.
 //!
+//! **Experimental.** This module and its format may change in any release, also a minor one.
+//!
 //! ```text
 //! ctx = domain || 0x00 || SHA-256(composite public key)
 //! M'  = "CompositeAlgorithmSignatures2025" || LABEL || len(ctx) as one byte || ctx || SHA-512(M)

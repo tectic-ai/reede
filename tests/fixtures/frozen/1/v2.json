@@ -1,0 +1,53 @@
+[
+  {
+    "sequence_no": 1,
+    "task_id": "00000000-0000-4000-8000-000000000001",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "no subject",
+    "credits_spent": 10,
+    "tokens_used": 1000,
+    "reservation_credits": 20,
+    "timestamp": "2026-12-30T12:00:01.123456Z",
+    "prev_hash": null,
+    "format": "reede-v2",
+    "subject_id": null,
+    "signer_key_id": "fe812c12f3ab4ce6",
+    "content_hash": "50612002f401ba9fc9584987a6a8d912fdb2ad4a690b7fab148509817b74b315",
+    "signature": "737ee764844c293b4abb0341868b85c83b3e288efcb83131cc4e6bfdeec2df9aaa7c85c1216a467ea6a98bf58eb29b42cf83e56eb600051a739bd887f7ce5308",
+    "tsa_token": null
+  },
+  {
+    "sequence_no": 2,
+    "task_id": "00000000-0000-4000-8000-000000000002",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "",
+    "credits_spent": 20,
+    "tokens_used": 2000,
+    "reservation_credits": 40,
+    "timestamp": "2026-12-30T12:00:02.123456Z",
+    "prev_hash": "50612002f401ba9fc9584987a6a8d912fdb2ad4a690b7fab148509817b74b315",
+    "format": "reede-v2",
+    "subject_id": "subject:frozen",
+    "signer_key_id": "fe812c12f3ab4ce6",
+    "content_hash": "ac14ca317e4f97eb2803bfb140add3cae0ec83505a26a7e3cde14e42de7ee815",
+    "signature": "42c568589fbbf10e01383a7b90c5390052aad086bd8502c70fc65686405ee6a1a6f2fa74ff0ad724f5d36ca039bc01930b36e004c11fb169f6297a5ee5d09009",
+    "tsa_token": null
+  },
+  {
+    "sequence_no": 3,
+    "task_id": "00000000-0000-4000-8000-000000000003",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "Zusammenfassung: Müller & Söhne €",
+    "credits_spent": 30,
+    "tokens_used": 3000,
+    "reservation_credits": 60,
+    "timestamp": "2026-12-30T12:00:03.123456Z",
+    "prev_hash": "ac14ca317e4f97eb2803bfb140add3cae0ec83505a26a7e3cde14e42de7ee815",
+    "format": "reede-v2",
+    "subject_id": "subject:Å",
+    "signer_key_id": "fe812c12f3ab4ce6",
+    "content_hash": "6c378847fd005ec0d63ea3208e002f6c1ed4841c16ab1a419dca5c56cbeb9f6b",
+    "signature": "128ebe1af6dcaf08c340562052b7de1f8ef1320a27859338ca025969cb3e51b0f4314c26455624884ff9ca0d9fb3c6eb7f4dbc081c8a839c2460f8ee1650040a",
+    "tsa_token": null
+  }
+]

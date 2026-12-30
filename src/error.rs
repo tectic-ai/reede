@@ -139,6 +139,25 @@ pub enum ReedeError {
         action: String,
     },
 
+    /// The call waits for a person's approval. It did not reach the tool. Make the same call again
+    /// once it is approved.
+    #[error("Tool '{tool}' needs a person's approval (request {id})")]
+    ApprovalRequired {
+        /// Qualified name of the tool.
+        tool: String,
+        /// Id of the approval request.
+        id: String,
+    },
+
+    /// A person rejected the call. It did not reach the tool.
+    #[error("Tool '{tool}' was rejected (request {id})")]
+    ApprovalRejected {
+        /// Qualified name of the tool.
+        tool: String,
+        /// Id of the approval request.
+        id: String,
+    },
+
     /// The capability is not approved.
     #[error("Capability '{capability}' requires explicit re-approval before it can be called")]
     CapabilityApprovalRequired {

@@ -10,6 +10,32 @@
 //! issuer and serial. Anything else is refused, never assumed good. This establishes that a
 //! timestamp authority signed the digest at `genTime`. It does not establish that the authority is
 //! legally qualified, and checks no revocation.
+//!
+//! To get tokens onto receipts, choose a timestamp authority and give [`Rfc3161Timestamper`] a
+//! [`TimestampTransport`] that posts to it. Reede ships neither an authority nor an HTTP client for
+//! one. Pass the timestamper to
+//! [`emit_execution_receipt_timestamped`](crate::receipt::emit_execution_receipt_timestamped).
+//!
+//! ```
+//! use reede::timestamp::{Rfc3161Timestamper, TimestampTransport};
+//!
+//! struct MyAuthority; // for example an HTTP client and the authority's URL
+//!
+//! #[async_trait::async_trait]
+//! impl TimestampTransport for MyAuthority {
+//!     async fn exchange(&self, request: Vec<u8>) -> Result<Vec<u8>, String> {
+//!         // POST `request` with `Content-Type: application/timestamp-query`, return the body.
+//!         # let _ = request;
+//!         Err("not connected".into())
+//!     }
+//! }
+//!
+//! # let authority_ca_pem = Vec::new();
+//! let timestamper = Rfc3161Timestamper::new(MyAuthority, authority_ca_pem);
+//! # let _ = timestamper;
+//! ```
+use crate::receipt::ReceiptTimestamper;
+use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use cms::{
     cert::CertificateChoices,
@@ -94,6 +120,76 @@ pub fn validate_token(token_b64: &str, imprint: &[u8], ca_pem: &[u8]) -> Result<
     Ok(Validated {
         gen_time_unix: gen_time.as_secs(),
     })
+}
+
+/// The DER `TimeStampReq` for a SHA-256 `imprint`. It asks the authority to include its certificate,
+/// which the offline verifier needs. It carries no nonce: the imprint is unique to one receipt.
+pub fn timestamp_request(imprint: &[u8; 32]) -> Vec<u8> {
+    // SEQUENCE { version 1, MessageImprint { sha-256, imprint }, certReq TRUE }
+    const HEAD: [u8; 24] = [
+        0x30, 0x39, 0x02, 0x01, 0x01, 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+        0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
+    ];
+    [&HEAD[..], imprint, &[0x01, 0x01, 0xff]].concat()
+}
+
+/// The bare base64 token inside a DER `TimeStampResp`, as `tsa_token` holds it.
+pub fn token_from_response(response: &[u8]) -> Result<String, String> {
+    let mut r = SliceReader::new(response).map_err(|_| "response is not DER")?;
+    let token = r
+        .sequence(|r| {
+            r.tlv_bytes()?; // PKIStatusInfo
+            r.tlv_bytes() // timeStampToken, absent when the request was refused
+        })
+        .map_err(|_| "response carries no token")?;
+    Ok(STANDARD.encode(token))
+}
+
+/// How a request reaches the timestamp authority you chose.
+#[async_trait]
+pub trait TimestampTransport: Send + Sync {
+    /// Send the DER `TimeStampReq` and return the DER `TimeStampResp`. Set a timeout: the receipt
+    /// waits for this call.
+    async fn exchange(&self, request: Vec<u8>) -> Result<Vec<u8>, String>;
+}
+
+/// Attaches tokens of one RFC 3161 authority to receipts.
+///
+/// Every token is validated before it is attached. When the authority cannot be reached or its
+/// token does not validate, the receipt is written without one and a warning is logged.
+pub struct Rfc3161Timestamper<T> {
+    transport: T,
+    ca_pem: Vec<u8>,
+}
+
+impl<T: TimestampTransport> Rfc3161Timestamper<T> {
+    /// Use the authority behind `transport`, whose certificates chain to the PEM bundle `ca_pem`.
+    pub fn new(transport: T, ca_pem: impl Into<Vec<u8>>) -> Self {
+        Self {
+            transport,
+            ca_pem: ca_pem.into(),
+        }
+    }
+
+    async fn token(&self, content_hash: &str) -> Result<String, String> {
+        let mut imprint = [0; 32];
+        hex::decode_to_slice(content_hash, &mut imprint)
+            .map_err(|_| "content hash is not SHA-256 hex")?;
+        let response = self.transport.exchange(timestamp_request(&imprint)).await?;
+        let token = token_from_response(&response)?;
+        validate_token(&token, &imprint, &self.ca_pem)?;
+        Ok(token)
+    }
+}
+
+#[async_trait]
+impl<T: TimestampTransport> ReceiptTimestamper for Rfc3161Timestamper<T> {
+    async fn stamp(&self, content_hash: &str) -> Option<String> {
+        self.token(content_hash)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "receipt written without a timestamp"))
+            .ok()
+    }
 }
 
 /// SignedData from a bare token, or from the `timeStampToken` of a granted `TimeStampResp`.

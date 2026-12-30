@@ -1,6 +1,6 @@
 [package]
 name = "reede"
-version = "0.11.0"
+version = "1.0.0-rc.1"
 edition = "2021"
 # Verified: `cargo +1.89.0 test --locked` passes (2026-10-03). Older toolchains
 # are untested, not known-broken.
@@ -120,4 +120,8 @@ required-features = ["ingest"]
 
 [[test]]
 name = "rfc3161"
+required-features = ["rfc3161"]
+
+[[test]]
+name = "timestamper"
 required-features = ["rfc3161"]

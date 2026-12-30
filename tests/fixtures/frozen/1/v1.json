@@ -1,0 +1,47 @@
+[
+  {
+    "sequence_no": 1,
+    "task_id": "00000000-0000-4000-8000-000000000001",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "first",
+    "credits_spent": 10,
+    "tokens_used": 1000,
+    "reservation_credits": 20,
+    "timestamp": "2026-12-30T12:00:01.123456Z",
+    "prev_hash": null,
+    "format": "reede-v1",
+    "content_hash": "2d203dfa7258e09b24449cb171d658607bca9f5332b593f34ed0400bb502ab4d",
+    "signature": "db8d5f1477952b301c8db2f5c6a1e2990f8173dbcf9d31e562cc925387beaf29fecdd8de94925bd455ba66b341a9d6c77490fda62352968799a1eff375f4620e",
+    "tsa_token": null
+  },
+  {
+    "sequence_no": 2,
+    "task_id": "00000000-0000-4000-8000-000000000002",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "Zusammenfassung: Müller & Söhne €",
+    "credits_spent": 20,
+    "tokens_used": 2000,
+    "reservation_credits": 40,
+    "timestamp": "2026-12-30T12:00:02.123456Z",
+    "prev_hash": "2d203dfa7258e09b24449cb171d658607bca9f5332b593f34ed0400bb502ab4d",
+    "format": "reede-v1",
+    "content_hash": "932c7e013d964ab59ec92ebfb092329c5c12117a9fb01e4a89b3fd2ebc3fd3b0",
+    "signature": "a4e75ce4145997c02e46dbeb5eb003a55eb01714b8e0a1acf1debb1c859170441e25db1f530a1a0182c49ed530a8d6c24ec2e4cf940e7c374be2fb9c815d410e",
+    "tsa_token": null
+  },
+  {
+    "sequence_no": 3,
+    "task_id": "00000000-0000-4000-8000-000000000003",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "{\"version\":2,\"agent_id\":\"a\"}",
+    "credits_spent": 30,
+    "tokens_used": 3000,
+    "reservation_credits": 60,
+    "timestamp": "2026-12-30T12:00:03.123456Z",
+    "prev_hash": "932c7e013d964ab59ec92ebfb092329c5c12117a9fb01e4a89b3fd2ebc3fd3b0",
+    "format": "reede-v1",
+    "content_hash": "b8f44772459de789058f904f51d1a6d52133c687c19f56c808d2b3c8f1482d3d",
+    "signature": "958917d9ed4e3c8adc981d459caab196d4882ab2b5be687d9c5917dd5cd873a062f002288011bf37d00fd1a526ef47de9edd5ab84654c0eb96c4b2f6c9364b08",
+    "tsa_token": null
+  }
+]

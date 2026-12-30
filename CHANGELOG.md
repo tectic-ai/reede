@@ -2,6 +2,28 @@
 
 All notable changes to the `reede` crate.
 
+## 1.0.0-rc.1 - 2026-12-30
+
+The preview of 1.0. If no breaking fix is needed, 1.0.0 follows after four weeks with this API.
+
+Coming from 0.10? Follow [the upgrade guide](docs/upgrading-from-0.10.md).
+
+### Added
+
+- **Human approval at the tool call.** `approval::ApprovalGateway` wraps a `Gateway` and holds back
+  every tool call above `hitl_above_credits`, or of unknown cost, until a person approved exactly that
+  call. An approval works once and expires. New errors: `ApprovalRequired` and `ApprovalRejected`.
+  `send_outbound` can repeat a send that waited for approval.
+- **Trusted timestamps from your own authority** (feature `rfc3161`): `timestamp::Rfc3161Timestamper`,
+  `TimestampTransport`, `timestamp_request` and `token_from_response`.
+- **A supported sandbox setup.** `docs/sandbox.md` prepares a gVisor host, and `examples/sandbox.rs`
+  checks that it holds. CI runs both.
+- **Frozen receipt formats.** `docs/receipt-compatibility.md` says which receipts, key documents and
+  anchor proofs every release from 1.0 on will verify. Fixed exports in `tests/fixtures/frozen` are
+  checked against this version and against the last one on crates.io. Checkpoints stay experimental.
+- `docs/stability.md` says what 1.0 promises: compatibility, Rust versions and support period.
+  `SECURITY.md` says how to report a vulnerability and what counts as one.
+
 ## 0.11.0 - 2026-12-30
 
 ### Changed

@@ -35,6 +35,52 @@ jobs:
       - name: No breaking change without the version step for it
         run: cargo semver-checks --all-features
 
+  frozen:
+    name: Frozen receipts against the last release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the last released verifier
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install reede --locked --features rfc3161 --root "$RUNNER_TEMP/released"
+      - name: It accepts the frozen receipts
+        run: REEDE_FROZEN_BIN_DIR="$RUNNER_TEMP/released/bin" cargo test --locked --test frozen_receipts
+      - name: No frozen file changed since that release
+        run: |
+          version="$("$RUNNER_TEMP/released/bin/verify" --version | cut -d' ' -f2)"
+          released="$(echo ~/.cargo/registry/src/*/"reede-$version")/tests/fixtures/frozen"
+          if [ ! -d "$released" ]; then
+            echo "Reede $version has no frozen receipts yet"
+            exit 0
+          fi
+          for set in "$released"/*/; do
+            diff -r "$set" "tests/fixtures/frozen/$(basename "$set")"
+          done
+
+  sandbox:
+    name: The sandbox guide on a real gVisor host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Steps 1 and 2 of docs/sandbox.md, as written there
+        run: |
+          awk '/^```sh$/ { block++; on = block <= 2; next } /^```$/ { on = 0 } on' docs/sandbox.md > "$RUNNER_TEMP/setup.sh"
+          bash -euxo pipefail "$RUNNER_TEMP/setup.sh"
+      - name: The host enforces the sandbox
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo build --locked --example sandbox
+          sudo target/debug/examples/sandbox
+
   reede:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

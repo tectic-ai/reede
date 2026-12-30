@@ -1,0 +1,36 @@
+[
+  {
+    "sequence_no": 1,
+    "task_id": "00000000-0000-4000-8000-000000000001",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "{\"version\":3,\"agent_id\":\"child\",\"parent\":{\"run_id\":\"00000000-0000-4000-8000-000000000002\",\"step\":\"research\",\"agent_id\":\"parent\"}}",
+    "credits_spent": 10,
+    "tokens_used": 1000,
+    "reservation_credits": 20,
+    "timestamp": "2026-12-30T12:00:01.123456Z",
+    "prev_hash": null,
+    "format": "reede-v2",
+    "subject_id": null,
+    "signer_key_id": "fe812c12f3ab4ce6",
+    "content_hash": "2480da2c62c1b9981841fac88f0d5d3823141085ed23392daf638aa607f6e784",
+    "signature": "dedac71561b95f9a70f15c4f2beb1aaf5402d43b07fa0bab626a1f65dda261bf0694f070deca89b077eece145b1cf74a0ba08a4dce29fc65689cf112af5f1806",
+    "tsa_token": null
+  },
+  {
+    "sequence_no": 2,
+    "task_id": "00000000-0000-4000-8000-000000000002",
+    "tenant_id": "frozen-tenant",
+    "payload_summary": "{\"version\":3,\"agent_id\":\"parent\",\"children\":[{\"run_id\":\"00000000-0000-4000-8000-000000000001\",\"step\":\"research\",\"agent_id\":\"child\",\"status\":\"succeeded\",\"receipt_hash\":\"2480da2c62c1b9981841fac88f0d5d3823141085ed23392daf638aa607f6e784\"}]}",
+    "credits_spent": 20,
+    "tokens_used": 2000,
+    "reservation_credits": 40,
+    "timestamp": "2026-12-30T12:00:02.123456Z",
+    "prev_hash": "2480da2c62c1b9981841fac88f0d5d3823141085ed23392daf638aa607f6e784",
+    "format": "reede-v2",
+    "subject_id": null,
+    "signer_key_id": "fe812c12f3ab4ce6",
+    "content_hash": "09781dd9f5f2eaa81766a6317ad2e9f78bf515d4f291253e0d4cbd162c317d63",
+    "signature": "58ac2b42fdc6da250ee73c7e1564a98d511aab793a5114a31686da0cc751944d0c61c33e72651ff6cd379ae45f9ef52701a6a5020756cc1e11fb919c7f1ed80d",
+    "tsa_token": null
+  }
+]

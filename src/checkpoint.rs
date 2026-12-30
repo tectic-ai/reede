@@ -1,5 +1,7 @@
 //! Hybrid-signed checkpoints over ranges of a receipt chain. See docs/checkpoint.md.
 //!
+//! **Experimental.** This module and its format may change in any release, also a minor one.
+//!
 //! A checkpoint is a new record: the receipts and anchors it covers never change. It proves that
 //! a receipt's classical signature already existed when the checkpoint was made, so a signature
 //! forged later, once Ed25519 or P-256 is broken, is not covered.

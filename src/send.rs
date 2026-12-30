@@ -227,7 +227,8 @@ pub trait SendRegistry: Send + Sync {
         key: &str,
         channel: OutboundChannel,
     ) -> Result<(), ReedeError>;
-    /// Return a webhook claim to the retryable state. Webhook receivers get
+    /// Return a claim to the retryable state. Used when a call did not reach the transport because
+    /// it needs a person's approval, and for webhooks. Webhook receivers get
     /// the stable idempotency key and can deduplicate a request that succeeded
     /// remotely but whose response was lost; a later inbound redelivery may
     /// therefore safely resume a failed callback.
@@ -455,7 +456,9 @@ impl OutboundSeam for AuditedSendSeam<'_> {
 ///    `ExecutionReceipt` into the tenant chain.
 /// 5. **Finalize idempotency**. Any dispatch, receipt, or finalize failure
 ///    permanently marks the key side-effect-unknown, so retries cannot
-///    redispatch an external action.
+///    redispatch an external action. The exception is a call that waits for a
+///    person's approval or was rejected: it was never dispatched, so the same
+///    send can be tried again.
 ///
 /// A denial at step 2 or 3 leaves nothing recorded: no send happened, so there
 /// is nothing to audit and a retry is still allowed.
@@ -523,7 +526,12 @@ pub async fn send_outbound(
     let tool_response = match gateway.call_tool(ctx, tool, input).await {
         Ok(response) => response,
         Err(error) => {
-            if msg.channel == OutboundChannel::Webhook {
+            // A call that waits for approval, or was rejected, never reached the transport.
+            let not_sent = matches!(
+                error,
+                ReedeError::ApprovalRequired { .. } | ReedeError::ApprovalRejected { .. }
+            );
+            if not_sent || msg.channel == OutboundChannel::Webhook {
                 let _ = registry
                     .mark_retryable(ctx, &msg.idempotency_key, msg.channel)
                     .await;

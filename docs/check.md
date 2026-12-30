@@ -51,4 +51,5 @@ actions = ["invoke"]
 
 Each decision is sealed into the same chain as the spans (`chain.json`), with its record in
 `spans/<seq>.json`; `reede ingest check` verifies both. `needs_approval` returns an
-`approval_id`, but `reede serve` has no approval inbox: treat it as a stop.
+`approval_id`, but `reede serve` has no approval inbox: treat it as a stop. In a Rust host,
+`reede::approval::ApprovalGateway` enforces the same threshold at the tool call.

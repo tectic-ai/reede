@@ -4,6 +4,8 @@
 #![warn(missing_docs)]
 
 pub mod anchor;
+pub mod approval;
+mod canonical;
 pub mod capability_fingerprint;
 pub mod check;
 pub mod checkpoint;
@@ -51,6 +53,9 @@ pub mod timestamp;
 pub mod token_budget;
 pub mod verification;
 
+pub use approval::{
+    ApprovalGateway, ApprovalRequest, ApprovalState, ApprovalStore, InMemoryApprovals,
+};
 pub use capability_fingerprint::{
     canonicalize_json_schema, CapabilityApproval, CapabilityApprovalRegistry,
     CapabilityApprovalState, CapabilityChange, CapabilityChangeKind, CapabilityDescriptor,

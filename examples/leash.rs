@@ -151,7 +151,7 @@ async fn main() {
     }
     println!(
         "         policy also derives a human-approval threshold of {} credits; \
-         enforcing it is the host runtime's job, not this example's",
+         `ApprovalGateway` enforces it at the tool call",
         policy.hitl_above_credits
     );
 

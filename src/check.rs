@@ -139,7 +139,8 @@ pub enum Decision {
     Allow,
     /// The call is refused.
     Deny,
-    /// The call may go ahead only once a person has approved it. Nothing here enforces that.
+    /// The call may go ahead only once a person has approved it.
+    /// [`ApprovalGateway`](crate::approval::ApprovalGateway) enforces it.
     NeedsApproval,
 }
 
@@ -195,7 +196,7 @@ pub fn decide(policy: &DerivedPolicy, budget: &Budget, req: &CheckRequest) -> Ou
             );
         }
     }
-    if policy.hitl_above_credits > 0 && i128::from(est) > i128::from(policy.hitl_above_credits) {
+    if policy.needs_approval(est) {
         return outcome(
             Decision::NeedsApproval,
             format!(

@@ -94,7 +94,7 @@ The product is the *leash*, not the deploy experience:
 Reede is open-core and Apache-2.0. It depends on no host-application crate, and CI enforces
 that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
-Reede is early (`0.11.0`, pre-1.0) and the API can still change between minor versions.
+This is the 1.0 preview (`1.0.0-rc.1`). The API changes only if the preview shows that it must.
 
 ## Examples
 
@@ -215,7 +215,8 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 
 ## Status
 
-Pre-1.0 (`0.11.0`). The API can still change between minor versions. Standalone CI,
+1.0 preview (`1.0.0-rc.1`). [What you can rely on](docs/stability.md) says what 1.0 will promise. Coming from 0.10? See the
+[upgrade guide](docs/upgrading-from-0.10.md). Standalone CI,
 dependency-boundary checks, MSRV, examples and verifier smoke tests run on every push.
 
 Built and tested in this crate:
@@ -228,38 +229,35 @@ Built and tested in this crate:
 - an allowlist-gated egress proxy (HTTP `CONNECT` and DNS) with a hook for every denial;
 - `reede serve` (feature `ingest`): a local OTLP/HTTP ingest that seals reported spans into
   `reede-v2` receipts, and `reede ingest check`;
+- human approval, enforced at the tool call: `approval::ApprovalGateway` holds back a tool call above
+  the threshold (`hitl_above_credits`), or of unknown cost, until a person approved that exact call;
+- trusted timestamps from an authority you choose (feature `rfc3161`):
+  `timestamp::Rfc3161Timestamper` fetches, validates and attaches the token;
+- the gVisor sandbox, on a host set up and checked as in the [sandbox guide](docs/sandbox.md).
+  Without it the egress allowlist is a decision your code must honour, not a wall.
 
 The production receipt writer belongs to the host application, not this crate: a host emits its
 run receipts through `emit_execution_receipt_timestamped`, and its durable stores implement this
 crate's store traits. `tests/fixtures/reede-v1-writer-receipt.json` is a synthetic receipt shaped
 like that writer's output, signed with a public test key, and the verifier's own tests verify it.
 
-Not wired yet. Do not rely on these:
+Out of scope, so bring your own:
 
-- **Sandbox isolation.** `GvisorBackend` (Docker with `--runtime=runsc`) exists as code,
-  but a host must still be provisioned with `runsc` and explicitly select
-  `REEDE_ISOLATION_BACKEND=gvisor`. The factory defaults to the production profile
-  and refuses missing or invalid backend configuration. Local passthrough requires
-  both `REEDE_EXECUTION_PROFILE=development` and `REEDE_ISOLATION_BACKEND=passthrough`.
-  Direct construction of `PassthroughBackend` remains an explicit library choice. Network-level
-  egress enforcement depends on that sandbox, so without it the egress allowlist is a
-  decision your code must honour, not a wall.
-- **Trusted timestamps.** The `ReceiptTimestamper` hook exists, but no RFC 3161 timestamp
-  authority is configured, so every receipt is signed but not timestamped. The authority
-  must be an EU qualified trust service provider; which one is an open decision.
-- **Human approval.** `derive_policy` computes an approval threshold
-  (`hitl_above_credits`), but nothing in this crate enforces it.
-- **SDK release candidates.** Python and JavaScript/TypeScript clients are in
-  [sdk/](sdk/README.md). They implement the existing lifecycle and agent-host
-  protocols and use the common Rust verifier for offline proof checks. Package
-  publication, full release validation and runtime recovery work are separate.
+- **A timestamp authority.** Reede has no default one. A receipt without a token is signed but not
+  timestamped. For qualified timestamps in the EU, choose a qualified trust service provider.
+- **Durable stores and an approval inbox.** The stores in this crate are in-memory references. Who
+  may approve, and how they are asked, is up to your application. `reede serve` has no inbox.
+
+The Python and JavaScript/TypeScript clients in [sdk/](sdk/README.md) are release candidates and not
+published yet. They implement the lifecycle and agent-host protocols and use the Rust verifier for
+offline proof checks.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `src/` | the library; `src/bin/verify.rs` is the offline verifier, `src/bin/reede.rs` the CLI |
-| `examples/` | the four runnable examples above, `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
+| `examples/` | the four runnable examples above, `sandbox` (needs a [prepared host](docs/sandbox.md)), `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
 | `tests/` | integration tests and the `reede-v1` fixtures |
 | `docs/` | [public specifications](docs/README.md) and the [ingest guide](docs/ingest.md) |
 | `scripts/` | dependency-boundary checker, release-candidate builder and Python tests |

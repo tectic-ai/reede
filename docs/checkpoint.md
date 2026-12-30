@@ -1,6 +1,7 @@
 # Checkpoints: hybrid signatures over ranges of a receipt chain
 
-Status: proposed format, library only. No signer uses it, no hybrid key exists outside the tests, and
+Status: experimental and not covered by the [compatibility promise](receipt-compatibility.md).
+Library only. No signer uses it, no hybrid key exists outside the tests, and
 nothing writes checkpoints. Do not describe Reede as "quantum-safe" on the strength of it.
 
 Receipts are signed with Ed25519 or ES256. If those are broken, a forger can sign a receipt and give

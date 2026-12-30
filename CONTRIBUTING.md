@@ -1,7 +1,7 @@
 # Contributing to Reede
 
-Reede is pre-1.0. The Apache-2.0 package contains the authority, policy, receipt,
-feedback and reference-store primitives, CLI/verifier and service SDKs. The
+Reede is in its 1.0 preview. The Apache-2.0 package contains the authority, policy, receipt
+and reference-store primitives, CLI/verifier and service SDKs. The
 commercial host, durable stores and operational configuration are separate.
 Contributions must keep dependencies pointing from the host to Reede.
 

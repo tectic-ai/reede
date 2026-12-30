@@ -151,6 +151,12 @@ impl DerivedPolicy {
         self.resource_grants = resource_grants;
         self
     }
+
+    /// Whether a call with this estimated cost needs a person's approval. A threshold of 0 or less
+    /// turns approvals off.
+    pub fn needs_approval(&self, est_credits: u64) -> bool {
+        self.hitl_above_credits > 0 && i128::from(est_credits) > i128::from(self.hitl_above_credits)
+    }
 }
 
 /// Derive the limits of a run from its spec. The allowlist is the hosts of the MCP servers plus the
