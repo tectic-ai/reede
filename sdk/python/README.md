@@ -1,7 +1,14 @@
 # Reede Python client
 
-Python 3.10+, no runtime dependencies. Install the wheel or use `pip install .`.
-The package name is a release candidate; registry publication is separate.
+Python 3.10+, no runtime dependencies. Package `reede-client`, version `0.10.0`
+(import name `reede_client`).
+
+```sh
+pip install dist/reede_client-0.10.0-py3-none-any.whl  # from a built wheel
+pip install .                                         # from this checkout
+```
+
+Not on PyPI yet.
 
 ```python
 import os

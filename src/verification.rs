@@ -11,6 +11,8 @@ use crate::receipt::{verify_chain, verify_receipt, ExecutionReceipt, REEDE_V2_FO
 use crate::ReedeError;
 use ed25519_dalek::VerifyingKey;
 use serde::Serialize;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Default)]
 pub struct VerificationPolicy<'a> {
@@ -128,6 +130,105 @@ pub fn verify_export_keys(
     Ok(report)
 }
 
+/// The parent and child links of delegated runs, as the signed payload summaries record them.
+/// Only the JSON is read; a chain without delegated runs has none and passes unchanged.
+///
+/// Every child receipt a parent names by hash must be in the export, be that child run's, and name
+/// the parent and step back. A child that names a parent whose receipt is in the export must be
+/// listed by it. A link without a hash is a child whose end the parent never saw; a success is
+/// never one of them.
+///
+/// Call it only after every receipt's signature and content hash were checked: it trusts the
+/// summaries it reads.
+pub fn verify_run_links(chain: &[ExecutionReceipt]) -> Result<(), ReedeError> {
+    let summaries: Vec<Value> = chain
+        .iter()
+        .map(|r| {
+            serde_json::from_str::<Value>(&r.payload_summary)
+                .ok()
+                .filter(|summary| summary["version"] == 3)
+                .unwrap_or(Value::Null)
+        })
+        .collect();
+    let runs: HashMap<String, usize> = chain
+        .iter()
+        .enumerate()
+        .map(|(index, r)| (r.task_id.to_string(), index))
+        .collect();
+    let hashes: HashMap<&str, usize> = chain
+        .iter()
+        .enumerate()
+        .map(|(index, r)| (r.content_hash.as_str(), index))
+        .collect();
+    let mut listed: HashSet<&str> = HashSet::new();
+    for (index, summary) in summaries.iter().enumerate() {
+        let parent_run = chain[index].task_id.to_string();
+        let children = match summary.get("children") {
+            None => continue,
+            Some(children) => children
+                .as_array()
+                .ok_or_else(|| refused("malformed child run links"))?,
+        };
+        for link in children {
+            let (Some(run_id), Some(step), Some(agent_id), Some(status)) = (
+                link["run_id"].as_str(),
+                link["step"].as_str(),
+                link["agent_id"].as_str(),
+                link["status"].as_str(),
+            ) else {
+                return Err(refused("malformed child run link"));
+            };
+            if !listed.insert(run_id) {
+                return Err(refused("a child run is linked twice"));
+            }
+            let child = match link.get("receipt_hash") {
+                Some(hash) => {
+                    let hash = hash
+                        .as_str()
+                        .ok_or_else(|| refused("malformed child run link"))?;
+                    let child = *hashes
+                        .get(hash)
+                        .ok_or_else(|| refused("a linked child receipt is missing"))?;
+                    if chain[child].task_id.to_string() != run_id {
+                        return Err(refused("a linked child receipt belongs to another run"));
+                    }
+                    child
+                }
+                None if status == "succeeded" => {
+                    return Err(refused("a succeeded child run has no linked receipt"))
+                }
+                None => match runs.get(run_id) {
+                    Some(child) => *child,
+                    None => continue,
+                },
+            };
+            let back = &summaries[child]["parent"];
+            if summaries[child]["agent_id"] != agent_id
+                || back["run_id"] != parent_run.as_str()
+                || back["step"] != step
+                || back["agent_id"] != summary["agent_id"]
+            {
+                return Err(refused("a child receipt does not name its parent run"));
+            }
+        }
+    }
+    for (index, summary) in summaries.iter().enumerate() {
+        let Some(parent) = summary.get("parent") else {
+            continue;
+        };
+        let parent_run = parent["run_id"]
+            .as_str()
+            .ok_or_else(|| refused("malformed parent run link"))?;
+        // A parent with no receipt here (still running, or in reconciliation) cannot list it.
+        if runs.contains_key(parent_run)
+            && !listed.contains(chain[index].task_id.to_string().as_str())
+        {
+            return Err(refused("a parent run does not list its child run"));
+        }
+    }
+    Ok(())
+}
+
 fn verify_export_with(
     chain: &[ExecutionReceipt],
     policy: &VerificationPolicy<'_>,
@@ -159,6 +260,7 @@ fn verify_export_with(
             return Err(refused("missing or mismatched predecessor"));
         }
     }
+    verify_run_links(chain)?;
     // sequence_no is only meaningful once signed: contiguity and repeated-hash rules
     // reuse verify_chain for reede-v2; reede-v1 keeps the predecessor-link rule above.
     if all_v2 {
@@ -414,5 +516,137 @@ mod tests {
         let (chain, key) = receipts();
         let report = verify_export(&chain, &key, &VerificationPolicy::default()).unwrap();
         assert!(!report.sequence_authenticated);
+    }
+
+    const PARENT: &str = "00000000-0000-4000-8000-0000000000aa";
+    const FIRST: &str = "00000000-0000-4000-8000-0000000000b1";
+    const SECOND: &str = "00000000-0000-4000-8000-0000000000b2";
+
+    /// Children first (they end first), then the parent, sealed as one reede-v2 chain.
+    fn linked(
+        edit: impl Fn(&mut [(String, serde_json::Value)], &[String]),
+    ) -> Vec<ExecutionReceipt> {
+        let signer = InMemoryReceiptSigner::new(SigningKey::from_bytes(&[7; 32]));
+        let (base, _) = receipts();
+        let mut chain: Vec<ExecutionReceipt> = Vec::new();
+        let child = |step: &str| {
+            serde_json::json!({"version": 3, "agent_id": "child",
+                "parent": {"run_id": PARENT, "agent_id": "parent", "step": step}})
+        };
+        let mut runs = vec![
+            (FIRST.to_string(), child("one")),
+            (SECOND.to_string(), child("two")),
+            (PARENT.to_string(), serde_json::Value::Null),
+        ];
+        let push = |chain: &mut Vec<ExecutionReceipt>, run: &str, summary: &Value| {
+            let mut r = base[0].clone();
+            r.format = Some(REEDE_V2_FORMAT.into());
+            r.sequence_no = chain.len() as u64 + 1;
+            r.task_id = run.parse().unwrap();
+            r.prev_hash = chain.last().map(|p| p.content_hash.clone());
+            r.payload_summary = summary.to_string();
+            r.timestamp = chrono::SubsecRound::trunc_subsecs(r.timestamp, 6);
+            seal(&mut r, &signer);
+            chain.push(r);
+        };
+        for (run, summary) in &runs[..2] {
+            push(&mut chain, run, summary);
+        }
+        let hashes: Vec<String> = chain.iter().map(|r| r.content_hash.clone()).collect();
+        let link = |step: &str, run: &str, hash: &str| {
+            serde_json::json!({"step": step, "agent_id": "child", "run_id": run,
+                "receipt_hash": hash, "status": "succeeded", "tokens": 1})
+        };
+        runs[2].1 = serde_json::json!({"version": 3, "agent_id": "parent",
+            "children": [link("one", FIRST, &hashes[0]), link("two", SECOND, &hashes[1])]});
+        edit(&mut runs, &hashes);
+        // Re-seal everything after the edit: the signer is honest, the links are not.
+        chain.clear();
+        for (index, (run, summary)) in runs.iter().enumerate() {
+            // A re-sealed child has a new hash; the parent's link follows it.
+            let mut text = summary.to_string();
+            if index == 2 {
+                for (old, new) in hashes.iter().zip(&chain) {
+                    text = text.replace(old, &new.content_hash);
+                }
+            }
+            push(&mut chain, run, &serde_json::from_str(&text).unwrap());
+        }
+        chain
+    }
+
+    fn check(chain: &[ExecutionReceipt]) -> Result<VerificationReport, ReedeError> {
+        let signer = InMemoryReceiptSigner::new(SigningKey::from_bytes(&[7; 32]));
+        verify_export(
+            chain,
+            &signer.verifying_key(),
+            &VerificationPolicy::default(),
+        )
+    }
+
+    fn reason(chain: &[ExecutionReceipt]) -> String {
+        check(chain).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_parent_with_two_children_verifies_as_one_chain() {
+        assert_eq!(check(&linked(|_, _| {})).unwrap().receipt_count, 3);
+    }
+
+    #[test]
+    fn a_child_receipt_swapped_for_another_runs_is_rejected() {
+        let chain = linked(|runs, hashes| {
+            runs[2].1["children"][0]["receipt_hash"] = hashes[1].clone().into();
+        });
+        assert!(reason(&chain).contains("belongs to another run"));
+    }
+
+    #[test]
+    fn a_tampered_link_is_rejected() {
+        for (field, value) in [
+            ("step", "three"),
+            ("agent_id", "other"),
+            ("run_id", "00000000-0000-4000-8000-0000000000ff"),
+        ] {
+            let chain = linked(|runs, _| runs[2].1["children"][0][field] = value.into());
+            assert!(check(&chain).is_err(), "{field}");
+        }
+        // The child names another parent, and one the parent does not list.
+        let chain = linked(|runs, _| runs[0].1["parent"]["agent_id"] = "other".into());
+        assert!(reason(&chain).contains("does not name its parent"));
+        let chain = linked(|runs, _| {
+            runs[2].1["children"].as_array_mut().unwrap().remove(0);
+        });
+        assert!(reason(&chain).contains("does not list its child"));
+        // Editing the signed summary after signing fails before any link is read.
+        let mut chain = linked(|_, _| {});
+        chain[2].payload_summary = chain[2].payload_summary.replace("\"one\"", "\"1\"");
+        assert!(check(&chain).is_err());
+    }
+
+    #[test]
+    fn a_missing_child_is_rejected() {
+        let chain = linked(|runs, _| {
+            runs[2].1["children"][1]["receipt_hash"] = "0".repeat(64).into();
+        });
+        assert!(reason(&chain).contains("child receipt is missing"));
+        let chain = linked(|runs, _| {
+            runs[2].1["children"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("receipt_hash");
+        });
+        assert!(reason(&chain).contains("no linked receipt"));
+        // A child the parent did not see end need not have a receipt here.
+        let chain = linked(|runs, _| {
+            runs[2].1["children"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                "step": "three", "agent_id": "child",
+                "run_id": "00000000-0000-4000-8000-0000000000b3",
+                "status": "unfinished", "tokens": 0}));
+        });
+        assert!(check(&chain).is_ok());
     }
 }

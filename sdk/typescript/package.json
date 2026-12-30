@@ -1,13 +1,41 @@
 {
   "name": "@reede/client",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Authenticated Reede lifecycle and agent-host clients with offline receipt verification",
   "type": "module",
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
-  "exports": { ".": { "types": "./src/index.d.ts", "import": "./src/index.js" } },
-  "files": ["src", "README.md", "LICENSE", "NOTICE"],
-  "engines": { "node": ">=22" },
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "license": "Apache-2.0",
-  "scripts": { "test": "node --test test/*.test.js" }
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tectic-ai/reede.git",
+    "directory": "sdk/typescript"
+  },
+  "keywords": [
+    "reede",
+    "agents",
+    "receipts",
+    "audit"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

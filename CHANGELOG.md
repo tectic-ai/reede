@@ -2,6 +2,27 @@
 
 All notable changes to the `reede` crate.
 
+## 0.10.0 - 2026-12-30
+
+### Added
+
+- **Links between parent and child runs.** When one run hands work to another, the parent's receipt
+  names each child receipt by hash and the child names its parent. `verification::verify_run_links`
+  checks both directions offline: a missing, swapped, unlisted or doubly listed child fails.
+- **Telegram** as an outbound channel (`OutboundChannel::Telegram`, `TOOL_OUTBOUND_TELEGRAM`).
+- **Starter agents** (repository only, not in the crate): `scripts/new-agent.sh <dir>` writes a small
+  Python or Node agent whose `run.sh` ends with a verified receipt, with no account and no API key.
+- **One-command examples** (repository only): `run-local.sh` for LangGraph and for Mastra starts
+  `reede serve` on a free port, runs the agent and verifies its receipts.
+
+### Changed
+
+- **Breaking:** `OutboundChannel` has a new variant, so an exhaustive `match` on it no longer
+  compiles until it handles `Telegram`.
+- `verify` and `reede receipt verify` now also run the parent and child check. An export whose links
+  do not match, which 0.9.1 accepted, is refused. Exports without delegated runs verify as before.
+- The Mastra example needs Node 22.13 or newer, because its pinned packages do.
+
 ## 0.9.1 - 2026-12-23
 
 ### Fixed

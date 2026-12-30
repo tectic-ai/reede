@@ -155,7 +155,8 @@ pub use send::{
     send_outbound, AuditedSendSeam, InMemorySendRegistry, OutboundChannel, OutboundMessage,
     OutboundSeam, OutboundSend, SendClaim, SendRegistry, TOOL_OUTBOUND_EMAIL,
     TOOL_OUTBOUND_MEDIA_INTAKE, TOOL_OUTBOUND_RESPONDENT_NOTIFY, TOOL_OUTBOUND_SLACK,
-    TOOL_OUTBOUND_TEAMS, TOOL_OUTBOUND_THREADS, TOOL_OUTBOUND_WEBHOOK, TOOL_OUTBOUND_WHATSAPP,
+    TOOL_OUTBOUND_TEAMS, TOOL_OUTBOUND_TELEGRAM, TOOL_OUTBOUND_THREADS, TOOL_OUTBOUND_WEBHOOK,
+    TOOL_OUTBOUND_WHATSAPP,
 };
 pub use session::{Session, SessionManager, SessionState};
 pub use signal::{

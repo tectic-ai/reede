@@ -1,8 +1,13 @@
 # Reede JavaScript / TypeScript client
 
 Node 22+, native fetch, zero runtime dependencies. The package includes TypeScript
-declarations. Build a release candidate with `npm pack`; publication and registry
-namespace ownership are separate release steps.
+declarations. Package `@reede/client`, version `0.10.0`.
+
+```sh
+npm install ./reede-client-0.10.0.tgz   # from a packed tarball (npm pack)
+```
+
+Not on npm yet.
 
 ```typescript
 import { ReedeClient, AgentHostClient, verifyFile } from '@reede/client';

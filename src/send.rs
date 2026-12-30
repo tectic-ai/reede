@@ -52,6 +52,7 @@ pub const TOOL_OUTBOUND_TEAMS: &str = "outbound/teams";
 pub const TOOL_OUTBOUND_WHATSAPP: &str = "outbound/whatsapp";
 pub const TOOL_OUTBOUND_THREADS: &str = "outbound/threads";
 pub const TOOL_OUTBOUND_WEBHOOK: &str = "outbound/webhook";
+pub const TOOL_OUTBOUND_TELEGRAM: &str = "outbound/telegram";
 pub const TOOL_OUTBOUND_MEDIA_INTAKE: &str = "outbound/media_intake";
 pub const TOOL_OUTBOUND_RESPONDENT_NOTIFY: &str = "outbound/respondent_notify";
 
@@ -64,6 +65,7 @@ pub enum OutboundChannel {
     Teams,
     WhatsApp,
     Threads,
+    Telegram,
     /// The HMAC HITL webhook (`the host runtime`).
     Webhook,
     /// Internal HTTP handoff to the compose-managed media intake service. It
@@ -83,6 +85,7 @@ impl OutboundChannel {
             OutboundChannel::Teams => TOOL_OUTBOUND_TEAMS,
             OutboundChannel::WhatsApp => TOOL_OUTBOUND_WHATSAPP,
             OutboundChannel::Threads => TOOL_OUTBOUND_THREADS,
+            OutboundChannel::Telegram => TOOL_OUTBOUND_TELEGRAM,
             OutboundChannel::Webhook => TOOL_OUTBOUND_WEBHOOK,
             OutboundChannel::MediaIntake => TOOL_OUTBOUND_MEDIA_INTAKE,
             OutboundChannel::RespondentNotify => TOOL_OUTBOUND_RESPONDENT_NOTIFY,

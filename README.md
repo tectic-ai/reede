@@ -94,7 +94,7 @@ The product is the *leash*, not the deploy experience:
 Reede is open-core and Apache-2.0. It depends on no host-application crate, and CI enforces
 that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
-Reede is early (`0.9.1`, pre-1.0) and the API can still change between minor versions.
+Reede is early (`0.10.0`, pre-1.0) and the API can still change between minor versions.
 
 ## Examples
 
@@ -217,7 +217,7 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 
 ## Status
 
-Pre-1.0 (`0.9.1`). The API can still change between minor versions. Standalone CI,
+Pre-1.0 (`0.10.0`). The API can still change between minor versions. Standalone CI,
 dependency-boundary checks, MSRV, examples and verifier smoke tests run on every push.
 
 Built and tested in this crate:
@@ -264,7 +264,7 @@ Not wired yet. Do not rely on these:
 | Path | What |
 |---|---|
 | `src/` | the library; `src/bin/verify.rs` is the offline verifier, `src/bin/reede.rs` the CLI |
-| `examples/` | the five runnable examples above, and `examples/otel` (LangGraph, Mastra) |
+| `examples/` | the five runnable examples above, `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
 | `tests/` | integration tests and the `reede-v1` fixtures |
 | `docs/` | [public specifications](docs/README.md) and the [ingest guide](docs/ingest.md) |
 | `scripts/` | dependency-boundary checker, release-candidate builder and Python tests |

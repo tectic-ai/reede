@@ -4,10 +4,10 @@ A Mastra agent on the AI SDK's mock model (no API key), exporting traces with
 `@mastra/otel-exporter` (custom provider, `http/protobuf`) to `reede serve`.
 
 ```text
-./run.sh        # REEDE_BIN=<path to a reede built with --features ingest>; Node 20+
+./run.sh        # REEDE_BIN=<path to a reede built with --features ingest>; Node 22.13+
 ```
 
-Run on Node 25 with `@mastra/core` 1.85.0, `@mastra/observability` 1.24.2,
+Last run on Node 25 (22.24.0 also passes) with `@mastra/core` 1.85.0, `@mastra/observability` 1.24.2,
 `@mastra/otel-exporter` 1.6.1, `ai` 6.0.332 (all pinned, with a lockfile).
 
 ## What it emits (observed)

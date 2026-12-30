@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start `reede serve`, run the Mastra agent against it, then check the sealed chain.
-# Needs a reede binary built with the ingest feature (see ../langgraph/run.sh) and Node 20+.
+# Needs a reede binary built with the ingest feature (see ../langgraph/run.sh) and Node 22.13+ (the pinned packages need it).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

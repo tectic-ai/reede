@@ -480,6 +480,10 @@ fn verify_chain_report_with(
         }
     }
 
+    if let Err(e) = reede::verification::verify_run_links(chain) {
+        return Err(format!("FAIL: Delegated run links: {e}"));
+    }
+
     // 4. Evaluate TSA timestamp tokens
     let mut verified_tsa_count = 0;
     let mut tsa_present_count = 0;

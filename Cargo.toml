@@ -1,6 +1,6 @@
 [package]
 name = "reede"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2021"
 # Verified: `cargo +1.89.0 test --locked` passes (2026-10-03). Older toolchains
 # are untested, not known-broken.
@@ -12,7 +12,8 @@ repository = "https://github.com/tectic-ai/reede"
 keywords = ["agents", "receipts", "opentelemetry", "audit", "governance"]
 categories = ["cryptography", "development-tools"]
 # The sdk-conformance test needs sdk/ at run time; it is opt-in and not run from the packaged crate.
-exclude = [".github", "scripts/rustsec-snapshot", "sdk", "skills", "examples/otel"]
+exclude = [".github", "scripts/rustsec-snapshot", "sdk", "skills", "examples/otel", "examples/starter",
+    "scripts/local-stack.sh", "scripts/new-agent.sh"]
 
 # The portable one-way-dependency gate walks default/all-feature resolved graphs and rejects
 # local dependencies outside this crate, including symlink escapes. See
