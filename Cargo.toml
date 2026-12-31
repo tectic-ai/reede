@@ -1,6 +1,6 @@
 [package]
 name = "reede"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 edition = "2021"
 # Verified: `cargo +1.89.0 test --locked` passes (2026-10-03). Older toolchains
 # are untested, not known-broken.

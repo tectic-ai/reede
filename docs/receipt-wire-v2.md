@@ -41,7 +41,8 @@ length prefix, not the colon, makes it injective: field bytes may contain colons
 Fields 1-7 are the reede-v1 fields in the same order (`recompute_content_hash_reede_v1`).
 Fields 8-11 are new: under reede-v1 `sequence_no`, `timestamp` and `subject_id` were not covered
 by hash or signature; under reede-v2 an edit to any of them changes the hash. The writer
-truncates the timestamp to microseconds before storing so the stored value is what is hashed.
+truncates the timestamp to microseconds before storing so the stored value is what is hashed. A
+receipt whose timestamp has finer digits is invalid.
 
 ## 4. Hash and signature
 
@@ -55,10 +56,11 @@ truncates the timestamp to microseconds before storing so the stored value is wh
 
 `verify_chain` (oldest first): one `tenant_id` throughout; `sequence_no` contiguous (+1 per
 link); no repeated `content_hash`; every link's `prev_hash` equals the preceding link's
-`content_hash`. The head's own `prev_hash` is not checked: a head that links to an earlier
+`content_hash`, and only the head may have none. The head's own `prev_hash` is not checked: a head that links to an earlier
 receipt is a valid segment, reported as `SEGMENT` / `supplied_segment_only`.
 
-`verify_chain_from_genesis` additionally requires the head at `sequence_no` 1. Because
+`verify_chain_from_genesis` additionally requires the head at `sequence_no` 1 and without a
+`prev_hash`. Because
 `sequence_no` is signed in reede-v2, a truncated chain cannot be renumbered to start at 1.
 
 The `verify` binary applies these rules in two modes:
@@ -118,6 +120,11 @@ sections 2-3 changes: the same 11 fields hash the same way. What differs:
   as a published key document (`--keys`, optionally `--keys-root` to check its signed change log).
   A chain that rotated from Ed25519 to ES256 verifies when both keys are given: each receipt uses
   the key its `signer_key_id` names; revoked keys and receipts outside a key's validity window fail.
+  When a key is given twice, every entry must accept the receipt.
+- What a key document does not prove: `reede-v1` does not sign its timestamp, so a validity window has
+  no effect on v1 receipts (a revocation does). The signed log covers which keys were added, retired
+  and revoked, but not `not_before` and `not_after`: with `--keys-root`, a document that sets either is
+  refused. An older copy of the document still verifies. Fetch the document over TLS from its owner each time, not from whoever sent the receipts.
   The strict report then also carries `signature_algs` next to the `timestamp` tier; the two are
   independent (a chain can be ES256-signed and `partial` on timestamps).
 

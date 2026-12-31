@@ -54,7 +54,7 @@ fn receipt_commands_share_signed_partial_and_rejected_verdicts() {
     assert!(report.contains("VERDICT:    SIGNED, NOT TIMESTAMPED"));
 
     let partial = run_both(&["--chain", path]);
-    assert!(partial.status.success());
+    assert_eq!(partial.status.code(), Some(2));
     let report = String::from_utf8(partial.stdout).unwrap();
     assert!(report.contains("SIGNATURES: NOT CHECKED (no --pubkey)"));
     assert!(report.contains("VERDICT:    NOT FULLY VERIFIED"));
@@ -87,7 +87,7 @@ fn receipt_commands_share_signed_partial_and_rejected_verdicts() {
     unknown_format["format"] = json!("future-format");
     let file = ChainFile::new(&json!([unknown_format]));
     let output = run_both(&["--chain", file.0.to_str().unwrap(), "--pubkey", key]);
-    assert!(output.status.success());
+    assert_eq!(output.status.code(), Some(2));
     let report = String::from_utf8(output.stdout).unwrap();
     assert!(report.contains("HASH:       NOT RECOMPUTED"));
     assert!(report.contains("VERDICT:    NOT FULLY VERIFIED"));
@@ -97,10 +97,10 @@ fn receipt_commands_share_signed_partial_and_rejected_verdicts() {
 fn receipt_commands_share_empty_invalid_and_usage_results() {
     let empty = ChainFile::new(&json!([]));
     let output = run_both(&["--chain", empty.0.to_str().unwrap()]);
-    assert!(output.status.success());
-    assert!(String::from_utf8(output.stdout)
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8(output.stderr)
         .unwrap()
-        .contains("Nothing to verify"));
+        .contains("chain is empty"));
     let malformed = ChainFile::new(&json!({"not": "a receipt chain"}));
     assert!(!run_both(&["--chain", malformed.0.to_str().unwrap()])
         .status

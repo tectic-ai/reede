@@ -843,6 +843,11 @@ mod tests {
             matches!(err, ReedeError::EgressDenied { .. }),
             "an off-allowlist destination must be blocked, got {err:?}"
         );
+        // Neither does an address that only starts with an allowed host.
+        let mut disguised = email("k1");
+        disguised.destination = "https://other.eu:x@mail.example.eu/hook".to_string();
+        let err = seam.send(&ctx, disguised).await.unwrap_err();
+        assert!(matches!(err, ReedeError::EgressDenied { .. }), "{err:?}");
         // Egress ran before the gateway: no call, no receipt, no record.
         assert!(gw.calls().is_empty());
         assert!(store.chain("tenant-send").await.unwrap().is_empty());

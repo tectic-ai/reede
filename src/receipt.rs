@@ -96,7 +96,8 @@ pub fn recompute_content_hash_reede_v1(r: &ExecutionReceipt) -> String {
 }
 
 /// Recompute the content_hash for a `reede-v2` receipt: the seven reede-v1 fields, then
-/// `sequence_no` (decimal), `timestamp` (RFC 3339, UTC, exactly 6 fractional digits, `Z`),
+/// `sequence_no` (decimal), `timestamp` (RFC 3339, UTC, exactly 6 fractional digits, `Z`; a value
+/// with finer digits is no valid reede-v2 timestamp and never hashes like the rounded one),
 /// `subject_id` and `signer_key_id` (empty string when absent), same injective encoding.
 pub fn recompute_content_hash_reede_v2(r: &ExecutionReceipt) -> String {
     use sha2::{Digest, Sha256};
@@ -105,9 +106,14 @@ pub fn recompute_content_hash_reede_v2(r: &ExecutionReceipt) -> String {
     let tokens_used_str = r.tokens_used.to_string();
     let res_credits_str = r.reservation_credits.to_string();
     let sequence_no_str = r.sequence_no.to_string();
-    let timestamp_str = r
-        .timestamp
-        .to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    // The writer stores microseconds. Rendering finer digits instead of dropping them makes an edit
+    // below a microsecond change the hash like any other.
+    let precision = if r.timestamp.timestamp_subsec_nanos() % 1_000 == 0 {
+        chrono::SecondsFormat::Micros
+    } else {
+        chrono::SecondsFormat::Nanos
+    };
+    let timestamp_str = r.timestamp.to_rfc3339_opts(precision, true);
     let fields = [
         r.tenant_id.as_str(),
         task_id_str.as_str(),
@@ -470,7 +476,9 @@ pub async fn emit_execution_receipt_timestamped(
 
 /// Structural check of an exported chain, oldest first: one tenant, `sequence_no`
 /// strictly contiguous (+1 per link), no repeated `content_hash`, and every link's
-/// `prev_hash` naming the link before it. The head's own `prev_hash` is not checked
+/// `prev_hash` naming the link before it. A later link without a `prev_hash` is a break; give a
+/// `cutoff_timestamp` only for old stores in which links before that time may lack it (reede-v1
+/// does not sign the timestamp). The head's own `prev_hash` is not checked
 /// here: a head that links to an earlier receipt is a valid *segment*, and only the
 /// caller can say whether a segment is what it expected (the `reede-verify` report
 /// prints the head's `sequence_no` and `prev_hash` for exactly that reason).
@@ -515,16 +523,11 @@ pub fn verify_chain(
                 }
             }
             None => {
-                // Post-cutoff None prev_hash is a chain break vulnerability (fix for receipt.rs:246)
-                if let Some(cutoff) = cutoff_timestamp {
-                    if current.timestamp >= cutoff {
-                        return Err(ReedeError::ReceiptSigningFailed {
-                            reason: format!(
-                                "Chain break at seq {}: null prev_hash after cutoff date {}",
-                                current.sequence_no, cutoff
-                            ),
-                        });
-                    }
+                if cutoff_timestamp.is_none_or(|cutoff| current.timestamp >= cutoff) {
+                    return Err(chain_break(format!(
+                        "Chain break at seq {}: null prev_hash inside the chain",
+                        current.sequence_no
+                    )));
                 }
             }
         }
@@ -533,7 +536,7 @@ pub fn verify_chain(
 }
 
 /// [`verify_chain`] for a chain that claims to be a tenant's whole history: it must also
-/// start at `sequence_no` 1. Dropping the first receipts of an export leaves a valid
+/// start at `sequence_no` 1 with a receipt that has no `prev_hash`. Dropping the first receipts of an export leaves a valid
 /// segment that `verify_chain` accepts; this rejects it. Under reede-v2 the head's
 /// `sequence_no` is signed, so a truncated chain cannot be renumbered to start at 1.
 pub fn verify_chain_from_genesis(
@@ -548,6 +551,13 @@ pub fn verify_chain_from_genesis(
                 head.sequence_no,
                 head.sequence_no.saturating_sub(1)
             ),
+        }),
+        // reede-v1 does not sign sequence_no, so a renumbered excerpt can claim seq 1.
+        Some(ExecutionReceipt {
+            prev_hash: Some(prev),
+            ..
+        }) => Err(ReedeError::ReceiptSigningFailed {
+            reason: format!("chain starts after receipt {prev}, which is missing"),
         }),
         _ => Ok(()),
     }

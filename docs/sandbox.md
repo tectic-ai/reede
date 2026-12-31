@@ -68,6 +68,11 @@ else on the host may listen on port 53 on all addresses.
 | `REEDE_SANDBOX_MEMORY_BYTES`, `REEDE_SANDBOX_PIDS`, `REEDE_SANDBOX_CPUS` | limits of each sandbox | 256 MiB, 256, 1 |
 | `REEDE_RUNSC_RUNTIME`, `DOCKER_BIN` | names of the runtime and the Docker client | `runsc`, `docker` |
 
+A sandbox can reach its host at the gateway address of its network. Services on the host that listen
+on all addresses are therefore open to the task, whatever the allowlist says. Bind them to
+`127.0.0.1`, or let a firewall drop incoming connections from `172.30.0.0/16`, except for the two
+ports below.
+
 If a firewall blocks incoming connections, allow the sandboxes to reach their own gateway: TCP
 `13128` and UDP `53` from `172.30.0.0/16` to `172.30.0.0/16`. Put the public addresses of the host
 into `REEDE_EGRESS_DENY_CIDRS`. Private, loopback and metadata addresses are refused anyway.

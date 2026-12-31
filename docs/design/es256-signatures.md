@@ -118,7 +118,8 @@ Key document `/.well-known/reede-keys.json`: `{"version":1,"keys":[{"id","alg","
 offline Ed25519 root key whose public key is published out of band (repo and docs). Entry hash =
 SHA-256 of the injective encoding of the entry's fields. The verifier checks the log chain and
 root signature, then that each receipt's key was `active` at the receipt's timestamp (`revoked`
-fails regardless of time).
+fails regardless of time). The log does not sign `not_before` and `not_after`, so a document that sets
+either is refused when it is checked against the root key.
 
 Runbook: (1) create a new KMS P-256 key, state active; (2) export and pin the public key; (3)
 append an `add` entry and publish the document; (4) set `REEDE_KMS_KEY_ID`, then `kaien apps

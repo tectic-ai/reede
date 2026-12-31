@@ -43,3 +43,9 @@ These are known limits, not vulnerabilities:
 
 No independent security audit has been done yet. Release checksums detect damage in transit; without
 a signature they do not show who published a file.
+
+## Reviews so far
+
+No outside firm has reviewed Reede. Before 1.0 the maintainers checked receipts, keys and the
+verifier with AI tools and their own attack tests, and fixed what that found. See the
+[changelog](CHANGELOG.md).

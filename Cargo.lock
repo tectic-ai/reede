@@ -1359,7 +1359,7 @@ dependencies = [
 
 [[package]]
 name = "reede"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 dependencies = [
  "async-trait",
  "aws-lc-rs",

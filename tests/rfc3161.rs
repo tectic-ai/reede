@@ -65,6 +65,10 @@ fn truncated_and_garbage_tokens_are_invalid_without_panic() {
         assert!(validate_token(junk, &imprint(), &ca).is_err());
     }
     assert!(validate_token(&token(), &imprint(), b"not pem").is_err());
+    for empty in [&b""[..], b"\n", b"\r\n\r\n", b" \n"] {
+        let e = validate_token(&token(), &imprint(), empty).unwrap_err();
+        assert_eq!(e, "CA bundle is empty");
+    }
 }
 
 fn vector() -> (Vec<ExecutionReceipt>, String) {

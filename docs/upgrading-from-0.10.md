@@ -7,7 +7,7 @@ do not change, and nothing stored has to be converted.
 
 ```toml
 [dependencies]
-reede = "1.0.0-rc.1"   # or "0.11" for the last release without the additions below
+reede = "1.0.0-rc.2"   # or "0.11" for the last release without the additions below
 ```
 
 If you used the feedback modules, also add `weeger = "0.2"` and stay on Reede 0.11 for now: weeger

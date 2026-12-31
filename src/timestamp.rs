@@ -82,6 +82,10 @@ pub fn validate_token(token_b64: &str, imprint: &[u8], ca_pem: &[u8]) -> Result<
     let raw = STANDARD
         .decode(token_b64.trim())
         .map_err(|_| "token is not base64")?;
+    // x509-cert 0.2 underflows on input that holds nothing but line ends.
+    if ca_pem.trim_ascii().is_empty() {
+        return Err("CA bundle is empty".into());
+    }
     let anchors = Certificate::load_pem_chain(ca_pem).map_err(|e| format!("bad CA bundle: {e}"))?;
     if anchors.is_empty() {
         return Err("CA bundle holds no certificate".into());

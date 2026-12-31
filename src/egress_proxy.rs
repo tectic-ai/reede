@@ -147,10 +147,27 @@ const SPECIAL_DENY_CIDRS: &[&str] = &[
     "::/128",
     "::1/128",
     "::ffff:0:0/96",
+    "64:ff9b:1::/48",
     "fc00::/7",
     "fe80::/10",
     "ff00::/8",
 ];
+
+/// The IPv4 address that a NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) address leads to.
+fn embedded_ipv4(address: IpAddr) -> Option<IpAddr> {
+    let IpAddr::V6(address) = address else {
+        return None;
+    };
+    let o = address.octets();
+    let v4 = if o[..12] == [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] {
+        [o[12], o[13], o[14], o[15]]
+    } else if o[..2] == [0x20, 0x02] {
+        [o[2], o[3], o[4], o[5]]
+    } else {
+        return None;
+    };
+    Some(IpAddr::from(v4))
+}
 
 /// An allowlist whose entries can be replaced while its proxy runs. The warm pool starts a
 /// sandbox's proxy with an empty list (deny everything) and sets the tenant's list on claim, so
@@ -323,7 +340,10 @@ impl EgressProxy {
     }
 
     fn address_is_denied(&self, address: IpAddr) -> bool {
-        self.deny_cidrs.iter().any(|cidr| cidr.contains(address))
+        let embedded = embedded_ipv4(address);
+        self.deny_cidrs
+            .iter()
+            .any(|cidr| cidr.contains(address) || embedded.is_some_and(|v4| cidr.contains(v4)))
     }
 
     fn parse_connect_target(target: &str) -> Result<(String, u16), &'static str> {
@@ -1059,6 +1079,13 @@ mod tests {
         assert!(proxy.address_is_denied("100.64.0.1".parse().unwrap()));
         assert!(proxy.address_is_denied("fc00::1".parse().unwrap()));
         assert!(proxy.address_is_denied("203.0.113.9".parse().unwrap()));
+        // Private IPv4 addresses inside IPv6 ones: NAT64 and 6to4.
+        assert!(proxy.address_is_denied("64:ff9b::10.2.3.4".parse().unwrap()));
+        assert!(proxy.address_is_denied("64:ff9b::203.0.113.9".parse().unwrap()));
+        assert!(proxy.address_is_denied("64:ff9b:1::1".parse().unwrap()));
+        assert!(proxy.address_is_denied("2002:a9fe:a9fe::1".parse().unwrap()));
+        assert!(!proxy.address_is_denied("64:ff9b::203.0.114.9".parse().unwrap()));
+        assert!(!proxy.address_is_denied("2002:cb00:7209::1".parse().unwrap()));
         assert!(!proxy.address_is_denied("203.0.114.9".parse().unwrap()));
     }
 

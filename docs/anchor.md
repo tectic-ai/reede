@@ -58,7 +58,8 @@ tamper (exit 1) with or without `--cafile`. The other leaves are other anchors' 
 only, they reveal nothing about other chains' receipts.
 
 A proof with at least one batched anchor uses schema `reede-byoa-proof-v2`, so a v1 verifier
-refuses it as an unknown schema instead of reporting its tokens as tampered. Unbatched anchors
+refuses it as an unknown schema instead of reporting its tokens as tampered. The verifier refuses a
+batched anchor under the v1 schema. Unbatched anchors
 keep the v1 rule (token over the anchor digest), and v1 files verify unchanged.
 
 Vector: the anchor digest above (`a1e7f856...b794`) as leaf 0, with `receipt-1` and

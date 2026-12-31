@@ -94,7 +94,7 @@ The product is the *leash*, not the deploy experience:
 Reede is open-core and Apache-2.0. It depends on no host-application crate, and CI enforces
 that on the resolved dependency graph (`scripts/check-one-way-dependency.py`).
 
-This is the 1.0 preview (`1.0.0-rc.1`). The API changes only if the preview shows that it must.
+This is the 1.0 preview (`1.0.0-rc.2`). The API changes only if the preview shows that it must.
 
 ## Examples
 
@@ -180,8 +180,8 @@ For separate timestamp inspection, the legacy human-readable mode accepts
 `--cafile <ca.pem>` and invokes `openssl ts -verify`. Its historical
 `FULLY QUALIFIED` label means that its signature/hash/timestamp checks passed;
 it is **not** a determination of qualified trust-service status or legal effect.
-Legacy mode can exit zero without signature verification when `--pubkey` is
-omitted, and reports unsupported formats without recomputing their hashes. Use
+Without `--pubkey`, or with a receipt of an unknown format, legacy mode reports
+`NOT FULLY VERIFIED` and exits 2: the fields may have been edited. Use
 strict `--json` or `--strict` mode for security decisions.
 
 From Rust, the strict API is `reede::verification::verify_export` with a
@@ -215,7 +215,7 @@ From Rust, the strict API is `reede::verification::verify_export` with a
 
 ## Status
 
-1.0 preview (`1.0.0-rc.1`). [What you can rely on](docs/stability.md) says what 1.0 will promise. Coming from 0.10? See the
+1.0 preview (`1.0.0-rc.2`). [What you can rely on](docs/stability.md) says what 1.0 will promise. Coming from 0.10? See the
 [upgrade guide](docs/upgrading-from-0.10.md). Standalone CI,
 dependency-boundary checks, MSRV, examples and verifier smoke tests run on every push.
 
