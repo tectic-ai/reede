@@ -58,9 +58,9 @@ jobs:
             echo "Reede $version has no frozen receipts yet"
             exit 0
           fi
-          for set in "$released"/*/; do
-            diff -r "$set" "tests/fixtures/frozen/$(basename "$set")"
-          done
+          # Files that release did not have yet are fine; its own must all still be here, unchanged.
+          (cd "$released" && find . -mindepth 2 -type f -exec sha256sum {} +) > "$RUNNER_TEMP/frozen.sha256"
+          (cd tests/fixtures/frozen && sha256sum --check --quiet "$RUNNER_TEMP/frozen.sha256")
 
   sandbox:
     name: The sandbox guide on a real gVisor host
