@@ -776,3 +776,22 @@ async fn es256_serve_seals_receipts_that_verify_and_the_algorithm_cannot_be_swap
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
+
+/// The argument check once refused `--policy` as unknown, so the documented policy file could not
+/// be used. A missing file must be reported as such, which shows that the option is read.
+#[test]
+fn serve_accepts_the_policy_option() {
+    let dir = tmp("policy-option");
+    let missing = dir.join("no-such-policy.toml");
+    let out = Command::new(env!("CARGO_BIN_EXE_reede"))
+        .args(["serve", "--listen", "127.0.0.1:0", "--out"])
+        .arg(dir.join("out"))
+        .arg("--policy")
+        .arg(&missing)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(stderr.contains("no-such-policy.toml"), "{stderr}");
+    assert!(!stderr.contains("Usage:"), "{stderr}");
+}

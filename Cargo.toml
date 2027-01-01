@@ -13,7 +13,7 @@ keywords = ["agents", "receipts", "opentelemetry", "audit", "governance"]
 categories = ["cryptography", "development-tools"]
 # The sdk-conformance test needs sdk/ at run time; it is opt-in and not run from the packaged crate.
 exclude = [".github", "scripts/rustsec-snapshot", "sdk", "skills", "examples/otel", "examples/starter",
-    "scripts/local-stack.sh", "scripts/new-agent.sh"]
+    "examples/agents",    "scripts/local-stack.sh", "scripts/new-agent.sh"]
 
 # The portable one-way-dependency gate walks default/all-feature resolved graphs and rejects
 # local dependencies outside this crate, including symlink escapes. See
@@ -109,6 +109,11 @@ required-features = ["cli"]
 [[test]]
 name = "sdk_conformance"
 required-features = ["sdk-conformance"]
+
+# Runs the Python agents in examples/agents against the real binary; needs python3 and the examples.
+[[test]]
+name = "example_agents"
+required-features = ["ingest", "sdk-conformance"]
 
 [[test]]
 name = "ingest_serve"

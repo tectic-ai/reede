@@ -42,6 +42,8 @@ reede ingest check --out reede-ingest --pubkey "$(cat reede-ingest/pubkey.hex)"
 
 **Use your own agent.** Point its OpenTelemetry exporter at `http://127.0.0.1:4318`. [LangGraph and Mastra examples](examples/otel) run with fake models and no API key. [docs/ingest.md](docs/ingest.md) has the limits and file layout.
 
+**See the limits at work.** [Three small Python agents](examples/agents) run under a policy, one command each and no API key: one may read a single site, one waits for a person before a refund, and one hands work to another.
+
 ## One suite, three parts
 
 | Part | Its job | What you get |
@@ -257,7 +259,7 @@ offline proof checks.
 | Path | What |
 |---|---|
 | `src/` | the library; `src/bin/verify.rs` is the offline verifier, `src/bin/reede.rs` the CLI |
-| `examples/` | the four runnable examples above, `sandbox` (needs a [prepared host](docs/sandbox.md)), `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
+| `examples/` | the four runnable examples above, `sandbox` (needs a [prepared host](docs/sandbox.md)), `examples/agents` (three Python agents under a policy), `examples/otel` (LangGraph, Mastra) and `examples/starter` (copy one with `scripts/new-agent.sh`) |
 | `tests/` | integration tests and the `reede-v1` fixtures |
 | `docs/` | [public specifications](docs/README.md) and the [ingest guide](docs/ingest.md) |
 | `scripts/` | dependency-boundary checker, release-candidate builder and Python tests |

@@ -415,7 +415,7 @@ async fn ingest_cli(_args: &[String]) -> i32 {
 
 #[cfg(feature = "ingest")]
 const INGEST_USAGE: &str = "Usage:
-  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--sig ed25519|es256] [--allow-remote]
+  reede serve [--listen 127.0.0.1:4318] [--out <dir>] [--tenant local] [--sig ed25519|es256] [--policy <toml>] [--allow-remote]
   reede ingest check --out <dir> [--pubkey <hex|es256:hex>]
   reede ingest runs --out <dir> [--trace <id>]";
 
@@ -425,7 +425,10 @@ const INGEST_USAGE: &str = "Usage:
 fn ingest_args_verdict(args: &[String]) -> Option<i32> {
     let (valued, rest): (&[&str], &[String]) =
         match (args[1].as_str(), args.get(2).map(String::as_str)) {
-            ("serve", _) => (&["--listen", "--out", "--tenant", "--sig"], &args[2..]),
+            ("serve", _) => (
+                &["--listen", "--out", "--tenant", "--sig", "--policy"],
+                &args[2..],
+            ),
             ("ingest", Some("check")) => (&["--out", "--pubkey"], &args[3..]),
             ("ingest", Some("runs")) => (&["--out", "--trace"], &args[3..]),
             ("ingest", Some("-h" | "--help")) => return Some(0),

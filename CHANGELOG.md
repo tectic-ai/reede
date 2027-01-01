@@ -2,6 +2,18 @@
 
 All notable changes to the `reede` crate.
 
+## Unreleased
+
+### Added
+
+- **Three example agents** (repository only) in `examples/agents`: a research agent that may read one
+  site, a refund that waits for a person, and two agents on one budget. Python, one command each, no key.
+
+### Fixed
+
+- `reede serve` refused its own `--policy` option with the usage text, so every pre-call check was denied.
+  1.0.0-rc.2 is affected.
+
 ## 1.0.0-rc.2 - 2026-12-31
 
 The second preview of 1.0. It closes the gaps that a review of receipts, keys and the verifier found.
